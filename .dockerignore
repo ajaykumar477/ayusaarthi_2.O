@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.example
 .git
 .gitignore
 .vscode
@@ -12,3 +14,13 @@ env
 .pytest_cache
 tests
 *.log
+credentials.json
+token.json
+service_account.json
+service-account*.json
+*.p12
+*.db
+*.db-*
+data/drive_tmp
+uploads
+backend.zip

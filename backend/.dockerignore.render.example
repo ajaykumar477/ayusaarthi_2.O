@@ -1,0 +1,17 @@
+# Keep credentials, local databases, virtual environments, and caches out of images.
+.env
+.env.*
+!backend/.env.example
+credentials.json
+token.json
+**/credentials.json
+**/token.json
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+.venv/
+venv/
+**/__pycache__/
+**/*.py[cod]
+.git/
+frontend/node_modules/

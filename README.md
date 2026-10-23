@@ -1,6 +1,6 @@
-# Enterprise IT Support Agentic RAG Copilot
+# Ayusaarthi
 
-An end-to-end **Forward Deployed Engineer (FDE) project** that turns a notebook-style Agentic RAG workflow into a deployable internal product using **LangGraph, FastAPI, Pinecone, Groq, Tavily, HTML, CSS, and JavaScript**.
+An end-to-end **Forward Deployed Engineer (FDE) project** that turns a notebook-style Agentic RAG workflow into a deployable internal product using **LangGraph, FastAPI, Qdrant Cloud, Neon PostgreSQL, NVIDIA embeddings, Groq, Tavily, HTML, CSS, and JavaScript**.
 
 ---
 
@@ -105,7 +105,7 @@ This repository demonstrates each layer.
                ▼                             ▼
        ┌───────────────┐              ┌──────────────┐
        │ Private KB    │              │ Tavily Web   │
-       │ Pinecone      │              │ Search       │
+       │ Qdrant Cloud  │              │ Search       │
        └───────┬───────┘              └──────┬───────┘
                │                             │
                └──────────────┬──────────────┘
@@ -130,7 +130,7 @@ Question
    │
    └── IT support question
                 ↓
-[2] Retrieve from Private Pinecone KB
+[2] Retrieve from Private Qdrant KB
                 ↓
 [3] Grade Private Evidence
        ┌────────┴────────┐
@@ -186,8 +186,9 @@ The system therefore controls **what to do next** based on its current state.
 |---|---|---|
 | Agent workflow | LangGraph | Stateful routing and conditional decisions |
 | LLM | Groq | Routing, grading, rewriting, answer generation |
-| Embeddings | HuggingFace `all-MiniLM-L6-v2` | Local 384-dimensional embeddings |
-| Vector DB | Pinecone | Private enterprise knowledge base |
+| Embeddings | NVIDIA `nvidia/nemotron-3-embed-1b` | Remote 2048-dimensional embeddings |
+| Vector DB | Qdrant Cloud | Private Ayusaarthi knowledge base |
+| Audit and metadata | Neon PostgreSQL | Durable ingestion and chat records |
 | External search | Tavily | Fallback when company KB is insufficient |
 | API | FastAPI | Backend and REST endpoints |
 | Frontend | HTML/CSS/JavaScript | Employee-facing interface |
@@ -199,38 +200,24 @@ The system therefore controls **what to do next** based on its current state.
 ## 6. Project Structure
 
 ```text
-FDE_Agentic_RAG_IT_Copilot/
+Enterprise-IT-Support-Agentic-RAG-Copilot/
 │
-├── app/
-│   ├── api/
-│   │   └── routes.py              # Chat, health and ingestion APIs
-│   │
-│   ├── core/
-│   │   ├── config.py              # Environment configuration
-│   │   └── logging.py             # Logging configuration
-│   │
-│   ├── rag/
-│   │   ├── state.py               # LangGraph state + structured decisions
-│   │   ├── vectorstore.py         # Pinecone + embeddings
-│   │   └── workflow.py            # Complete Agentic RAG graph
-│   │
-│   ├── services/
-│   │   ├── audit.py               # SQLite query audit
-│   │   └── ingestion.py           # PDF/TXT/MD/DOCX loading + chunking
-│   │
-│   └── main.py                    # FastAPI application
+├── backend/
+│   ├── app/                       # FastAPI, RAG, ingestion and audit code
+│   ├── ingest_sample_kb.py        # Sample knowledge-base ingestion
+│   ├── sync_drive.py              # Google Drive synchronization
+│   ├── colab_bulk_ingest.py       # Bulk ingestion utility
+│   ├── requirements.txt           # Backend dependencies
+│   └── run.py                     # Backend development entry point
+│
+├── frontend/
+│   ├── templates/index.html       # Server-rendered application shell
+│   └── static/                    # CSS, JavaScript and images
 │
 ├── data/
 │   └── sample_kb/
 │       ├── company_it_handbook.md
 │       └── service_desk_runbook.md
-│
-├── static/
-│   ├── css/style.css
-│   └── js/app.js
-│
-├── templates/
-│   └── index.html
 │
 ├── tests/
 │   └── test_ingestion.py
@@ -238,9 +225,6 @@ FDE_Agentic_RAG_IT_Copilot/
 ├── uploads/
 ├── .env.example
 ├── Dockerfile
-├── ingest_sample_kb.py
-├── requirements.txt
-├── run.py
 └── README.md
 ```
 
@@ -269,53 +253,64 @@ source venv/bin/activate
 ### Step 2 — Install dependencies
 
 ```bash
-pip install -r requirements.txt
+pip install -r backend/requirements.txt
 ```
 
 ### Step 3 — Configure environment
 
-Create a `.env` file in the project root directory with the following variables:
+Copy `.env.example` to `.env` in the project root and fill in the values for your environment:
 
 ```env
-# LLM API Keys
-GROQ_API_KEY=your_groq_api_key_here
-OPENAI_API_KEY=your_openai_api_key_here
+# Chat answer generation (OpenAI-compatible API, such as Groq)
+OPENAI_API_KEY=your_chat_api_key_here
+OPENAI_BASE_URL=https://api.groq.com/openai/v1
+OPENAI_MODEL=openai/gpt-oss-120b
 
-# External Search
+# External search fallback
 TAVILY_API_KEY=your_tavily_api_key_here
 
-# Vector Database (Pinecone)
-PINECONE_API_KEY=your_pinecone_api_key_here
-PINECONE_INDEX_NAME=fde-it-support-rag
-PINECONE_NAMESPACE=company-it-kb
+# NVIDIA embeddings
+NVIDIA_API_KEY=your_nvidia_api_key_here
+EMBEDDING_API_BASE_URL=https://integrate.api.nvidia.com/v1
+EMBEDDING_API_MODEL=nvidia/nemotron-3-embed-1b
+EMBEDDING_DIMENSION=2048
 
-# LLM Models
-GROQ_MODEL=openai/gpt-oss-20b
-OPENAI_MODEL=gpt-4o-mini
-EMBEDDING_MODEL=text-embedding-3-small
+# Qdrant Cloud
+QDRANT_URL=https://your-cluster.cloud.qdrant.io:6333
+QDRANT_API_KEY=your_qdrant_api_key_here
+QDRANT_COLLECTION_NAME=enterprise-it-support-kb-v1
+
+# Neon PostgreSQL
+DATABASE_URL=your_neon_connection_string
 
 # Security
 ADMIN_API_KEY=change-me-in-production
 
-# Application Settings
-APP_ENV=development
+# Google Drive
+GOOGLE_DRIVE_AUTH_MODE=service_account
+GOOGLE_DRIVE_ROOT_FOLDER_ID=your_root_folder_id
+GOOGLE_DRIVE_IGNORED_FOLDER_IDS=folder_id_to_skip_1,folder_id_to_skip_2
+GOOGLE_SERVICE_ACCOUNT_JSON=your_service_account_json
 ```
 
 #### Environment Variable Reference
 
 | Variable | Description | Example | Required |
 |---|---|---|---|
-| `GROQ_API_KEY` | API key for Groq LLM (routing, grading, generation) | `gsk_...` | ✅ Yes |
-| `OPENAI_API_KEY` | API key for OpenAI (embeddings and fallback LLM) | `sk-...` | ✅ Yes |
+| `OPENAI_API_KEY` | API key for the OpenAI-compatible chat provider | `gsk_...` | ✅ Yes |
+| `OPENAI_BASE_URL` | Base URL for the chat provider | `https://api.groq.com/openai/v1` | ✅ Yes |
+| `NVIDIA_API_KEY` | API key for NVIDIA remote embeddings | `nvapi-...` | ✅ Yes |
+| `EMBEDDING_API_MODEL` | NVIDIA embedding model identifier | `nvidia/nemotron-3-embed-1b` | ✅ Yes |
+| `EMBEDDING_DIMENSION` | Vector dimension for the embedding model | `2048` | ✅ Yes |
 | `TAVILY_API_KEY` | API key for Tavily web search | `tvly-...` | ✅ Yes |
-| `PINECONE_API_KEY` | API key for Pinecone vector database | `pckey-...` | ✅ Yes |
-| `PINECONE_INDEX_NAME` | Pinecone index name | `fde-it-support-rag` | ⚠️ Optional (default: `fde-it-support-rag`) |
-| `PINECONE_NAMESPACE` | Pinecone namespace for document isolation | `company-it-kb` | ⚠️ Optional (default: `company-it-kb`) |
-| `GROQ_MODEL` | Groq model identifier | `openai/gpt-oss-20b` | ⚠️ Optional (default: `openai/gpt-oss-20b`) |
-| `OPENAI_MODEL` | OpenAI model identifier | `gpt-4o-mini` | ⚠️ Optional (default: `gpt-4o-mini`) |
-| `EMBEDDING_MODEL` | Embedding model for vectorization | `text-embedding-3-small` | ⚠️ Optional (default: `text-embedding-3-small`) |
+| `ENABLE_WEB_EVIDENCE_GRADING` | Add an extra LLM quality check before web answers | `false` | Optional |
+| `QDRANT_URL` | Qdrant Cloud endpoint | `https://...:6333` | ✅ Yes |
+| `QDRANT_API_KEY` | Qdrant Cloud API key | `...` | ✅ Yes |
+| `QDRANT_COLLECTION_NAME` | Qdrant collection for the current embedding model | `enterprise-it-support-kb-v1` | ✅ Yes |
+| `DATABASE_URL` | Neon PostgreSQL connection string | `postgresql://...` | ✅ Yes |
+| `GOOGLE_DRIVE_ROOT_FOLDER_ID` | Drive folder to index recursively | `1Abc...` | ✅ For Drive sync |
+| `GOOGLE_DRIVE_IGNORED_FOLDER_IDS` | Comma-separated IDs or Drive folder URLs to exclude recursively | `1Abc...,1Xyz...` | Optional |
 | `ADMIN_API_KEY` | Secret key for admin endpoints (document ingestion) | `your-secure-key` | ⚠️ Optional (default: `change-me`) |
-| `APP_ENV` | Application environment | `development` or `production` | ⚠️ Optional (default: `development`) |
 
 **⚠️ Important Security Notes:**
 
@@ -327,7 +322,7 @@ APP_ENV=development
 ### Step 4 — Load sample company knowledge
 
 ```bash
-python ingest_sample_kb.py
+python -m backend.ingest_sample_kb
 ```
 
 This demonstrates the RAG ingestion pipeline:
@@ -339,27 +334,47 @@ Load Documents
    ↓
 Chunk Text
    ↓
-HuggingFace Embeddings
+NVIDIA Embeddings
    ↓
-Pinecone Vector Database
+Qdrant Cloud
+```
+
+### Google Drive synchronization
+
+Run an incremental Drive sync from the repository root:
+
+```bash
+python -m backend.sync_drive
+```
+
+The sync scans the configured Drive root recursively. Set
+`GOOGLE_DRIVE_IGNORED_FOLDER_IDS` in the actual root `.env` file (not only in
+`.env.example`) to exclude folders and all descendants. Folder IDs,
+comma-separated values, and Drive folder URLs are supported.
+
+Before the first indexing run, validate the Neon, Qdrant, and NVIDIA
+connections:
+
+```bash
+python -m backend.check_connections
 ```
 
 ### Step 5 — Run the application
 
 ```bash
-python run.py
+python -m backend.run
 ```
 
 Open:
 
 ```text
-http://127.0.0.1:8000
+http://127.0.0.1:8080
 ```
 
 FastAPI API docs:
 
 ```text
-http://127.0.0.1:8000/docs
+http://127.0.0.1:8080/docs
 ```
 
 ---
@@ -492,7 +507,7 @@ Recursive Chunking
   ↓
 Embeddings
   ↓
-Pinecone Indexing
+Qdrant Indexing
   ↓
 Immediately Available for Retrieval
 ```
@@ -537,7 +552,28 @@ Response contains:
 
 Protected by the `X-Admin-Key` request header.
 
-Uploads a document and adds its chunks to Pinecone.
+Uploads a document and adds its chunks to Qdrant Cloud.
 
 ---
 
+## Qdrant chunk payload validation
+
+Google Drive ingestion writes exactly these nine fields to each Qdrant point:
+`chunk_id`, `document_id`, `domain`, `sub_domain`, `chunk_type`, `section_label`,
+`chunk_order`, `char_count`, and `chunk_text`. File names, Drive links, hashes,
+timestamps, and processing status remain in the SQLite ingestion registry.
+
+Run the read-only validator against a bounded sample of the configured collection
+with:
+
+```powershell
+python -m app.services.qdrant_validation --limit 100
+```
+
+The validator reports missing or unexpected payload keys, invalid values,
+character-count and chunk-order errors, and collection vector dimension
+mismatches. It does not update, delete, or recreate a collection. Existing
+legacy points should be reviewed using this report before an explicitly
+approved migration.
+#   a y u s a a r t h i _ 2 . O  
+ 

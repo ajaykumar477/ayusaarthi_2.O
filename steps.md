@@ -1,32 +1,31 @@
-1. **`requirements.txt`** — Add all required libraries such as LangGraph, OpenAI, Pinecone, Tavily, FastAPI, document loaders, etc.
+1. **`backend/requirements.txt`** — Add all required backend libraries such as LangGraph, OpenAI, Qdrant, Tavily, FastAPI, and document loaders.
 
-2. **`.env`** — Configure API keys, Pinecone index/namespace, OpenAI model, embedding model, and other environment settings.
+2. **`.env`** — Configure chat, NVIDIA embedding, Qdrant, Neon, Google Drive, and other environment settings.
 
-3. **`app/core/config.py`** — Load all `.env` configurations into the application using a centralized settings class.
+3. **`backend/app/core/config.py`** — Load all `.env` configurations into the application using a centralized settings class.
 
 4. **`data/sample_kb/`** — Add sample company IT documents such as VPN, password reset, MFA, and troubleshooting policies.
 
-5. **`app/services/ingestion.py`** — Build the document loading and chunking pipeline for PDF, TXT, Markdown, and DOCX files.
+5. **`backend/app/services/ingestion.py`** — Build the document loading and chunking pipeline for PDF, TXT, Markdown, and DOCX files.
 
-6. **`app/rag/vectorstore.py`** — Configure OpenAI embeddings, connect with Pinecone, store document vectors, and create the retriever.
+6. **`backend/app/rag/vectorstore.py`** — Call the NVIDIA embedding API, connect with Qdrant, store document vectors, and create the retriever.
 
-7. **`ingest_sample_kb.py`** — Create a simple script that loads the sample documents, chunks them, and uploads them into Pinecone.
+7. **`backend/ingest_sample_kb.py`** — Create a simple script that loads the sample documents, chunks them, and uploads them into Qdrant.
 
-8. **`app/rag/state.py`** — Define the LangGraph shared state containing the question, retrieved documents, grades, answer, retries, citations, and trace.
+8. **`backend/app/rag/state.py`** — Define the LangGraph shared state containing the question, retrieved documents, grades, answer, retries, citations, and trace.
 
-9. **`app/rag/workflow.py`** — Build the main Agentic RAG workflow: **Route → Retrieve → Grade → Web Search → Rewrite/Retry → Generate Answer**.
+9. **`backend/app/rag/workflow.py`** — Build the main Agentic RAG workflow: **Route → Retrieve → Grade → Web Search → Rewrite/Retry → Generate Answer**.
 
-10. **`app/services/audit.py`** — Add audit logging so you can track questions, sources used, and the agent's execution path.
+10. **`backend/app/services/audit.py`** — Add audit logging so you can track questions, sources used, and the agent's execution path.
 
-11. **`app/api/routes.py`** — Create FastAPI endpoints for chatting with the Agentic RAG system, uploading documents, health checks, and audit information.
+11. **`backend/app/api/routes.py`** — Create FastAPI endpoints for chatting with the Agentic RAG system, uploading documents, health checks, and audit information.
 
-12. **`app/main.py`** — Create the main FastAPI application and connect the API routes, templates, and static files.
+12. **`backend/app/main.py`** — Create the main FastAPI application and connect the API routes, templates, and static files.
 
-13. **`templates/index.html`** — Build the main UI structure for chat, Agentic RAG workflow visualization, document upload, sources, and agent trace.
+13. **`frontend/templates/index.html`** — Build the main UI structure for chat, Agentic RAG workflow visualization, document upload, sources, and agent trace.
 
-14. **`static/css/style.css`** — Add styling to make the application look like a professional enterprise AI product.
+14. **`frontend/static/css/style.css`** — Add styling to make the application look like a professional Ayusaarthi AI product.
 
-15. **`static/js/app.js`** — Connect the frontend with FastAPI and display answers, citations, source routes, execution traces, and upload results dynamically.
+15. **`frontend/static/js/app.js`** — Connect the frontend with FastAPI and display answers, citations, source routes, execution traces, and upload results dynamically.
 
-16. **`run.py`** — Create the final application entry point to start the FastAPI server.
-
+16. **`backend/run.py`** — Create the final application entry point to start the FastAPI server.

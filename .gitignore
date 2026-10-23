@@ -216,3 +216,24 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Google Drive credentials and tokens
+.1.json
+credentials.json
+token.json
+service_account.json
+service-account*.json
+*.p12
+
+# Ingestion registry (persistent state - back up separately)
+data/*.db
+data/*.db-*
+
+# Drive temp downloads
+data/drive_tmp/
+
+# Local application data
+uploads/*
+
+# Backup archives
+backend.zip

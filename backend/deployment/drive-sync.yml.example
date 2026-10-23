@@ -1,0 +1,77 @@
+# Copy this file to the repository root at .github/workflows/drive-sync.yml.
+# Add the listed GitHub repository secrets before running the workflow.
+# The job runs ingestion on the GitHub-hosted runner rather than using an
+# in-process background task on Render Free, which may spin down while idle.
+name: Scheduled Google Drive sync
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Every 6 hours (UTC). Adjust to suit the desired freshness and API usage.
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: google-drive-ingestion
+  cancel-in-progress: false
+
+jobs:
+  sync-drive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      APP_ENV: production
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      POSTGRES_POOL_MIN_SIZE: "1"
+      POSTGRES_POOL_MAX_SIZE: "3"
+      QDRANT_URL: ${{ secrets.QDRANT_URL }}
+      QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
+      QDRANT_COLLECTION_NAME: enterprise-it-support-kb-v1
+      EMBEDDING_PROVIDER: nvidia
+      EMBEDDING_MODEL: nvidia/nemotron-3-embed-1b
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      EMBEDDING_API_BASE_URL: https://integrate.api.nvidia.com/v1
+      EMBEDDING_API_MODEL: nvidia/nemotron-3-embed-1b
+      EMBEDDING_DIMENSION: "2048"
+      EMBEDDING_BATCH_SIZE: "4"
+      GOOGLE_DRIVE_AUTH_MODE: service_account
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      GOOGLE_DRIVE_ROOT_FOLDER_ID: ${{ vars.GOOGLE_DRIVE_ROOT_FOLDER_ID }}
+      GOOGLE_DRIVE_IGNORED_FOLDER_IDS: ${{ vars.GOOGLE_DRIVE_IGNORED_FOLDER_IDS }}
+      DRIVE_DELETE_POLICY: mark
+      INGESTION_CHUNK_SIZE: "1700"
+      INGESTION_CHUNK_OVERLAP: "120"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: python -m pip install -r backend/requirements.txt
+
+      - name: Validate required secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in DATABASE_URL QDRANT_URL QDRANT_API_KEY NVIDIA_API_KEY GOOGLE_SERVICE_ACCOUNT_JSON; do
+            if [[ -z "${!name}" ]]; then
+              echo "Required GitHub secret is missing: ${name}" >&2
+              exit 1
+            fi
+          done
+          if [[ -z "${GOOGLE_DRIVE_ROOT_FOLDER_ID}" ]]; then
+            echo "Set the GOOGLE_DRIVE_ROOT_FOLDER_ID repository variable." >&2
+            exit 1
+          fi
+
+      - name: Synchronize Google Drive with Neon and Qdrant
+        run: python -m backend.sync_drive
