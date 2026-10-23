@@ -1,65 +1,51 @@
-name: Google Drive Document Ingestion
-
 on:
   workflow_dispatch:
-
+    inputs:
+      environment:
+        description: GitHub Actions environment containing the ingestion secrets
+        required: true
+        default: production
+        type: environment
 permissions:
   contents: read
-
-# Prevent concurrent ingestion runs.
-concurrency:
-  group: google-drive-ingestion
-  cancel-in-progress: false
-
 jobs:
   ingest:
     name: Ingest new or pending documents
+    environment: ${{ inputs.environment }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
-
     env:
       # NVIDIA embeddings
-      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-
+      
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY || secrets.EMBEDDING_API_KEY }}
       # Qdrant Cloud
       QDRANT_URL: ${{ secrets.QDRANT_URL }}
-      QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
-      QDRANT_COLLECTION_NAME: enterprise-it-support-kb-nemotron-embed-1b-v1
-
-      # Neon PostgreSQL
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-
-      # NVIDIA-compatible embedding API
-      EMBEDDING_PROVIDER: nvidia
-      EMBEDDING_API_BASE_URL: https://integrate.api.nvidia.com/v1
-      EMBEDDING_API_MODEL: nvidia/nemotron-3-embed-1b
-      EMBEDDING_DIMENSION: "2048"
-      EMBEDDING_BATCH_SIZE: "4"
-
       # Google Drive service-account authentication
       GOOGLE_DRIVE_AUTH_MODE: service_account
-      GOOGLE_DRIVE_ROOT_FOLDER_ID: ${{ vars.GOOGLE_DRIVE_ROOT_FOLDER_ID }}
+      
+      GOOGLE_DRIVE_ROOT_FOLDER_ID: ${{ vars.GOOGLE_DRIVE_ROOT_FOLDER_ID || secrets.GOOGLE_DRIVE_ROOT_FOLDER_ID }}
       GOOGLE_DRIVE_IGNORED_FOLDER_IDS: ${{ vars.GOOGLE_DRIVE_IGNORED_FOLDER_IDS }}
       GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: backend/requirements.txt
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
-
+      
       - name: Check Python files
         run: python -m compileall backend
-
+      - name: Validate ingestion configuration
+        shell: bash
+        run: |
+          set -u
+          missing=()
+          for name in DATABASE_URL NVIDIA_API_KEY QDRANT_URL QDRANT_API_KEY \
+            GOOGLE_DRIVE_ROOT_FOLDER_ID GOOGLE_SERVICE_ACCOUNT_JSON; do
+            if [[ -z "${!name:-}" ]]; then
+              missing+=("$name")
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            printf 'Missing Actions configuration: %s\n' "${missing[*]}" >&2
+            printf 'Secrets must be created in the selected "%s" environment (or repository Actions secrets); the Drive root may be an Actions variable.\n' \
+              '${{ inputs.environment }}' >&2
+            exit 1
+          fi
       - name: Run existing ingestion workflow
+      
         run: python -m backend.colab_bulk_ingest --project-root .
