@@ -192,6 +192,7 @@ def _deterministic_kb_grade(question: str, docs) -> str:
     best_legal_signal = False
     for document in docs:
         evidence = (document.page_content or "").lower()
+        document_domain = str(document.metadata.get("domain") or "").lower()
         evidence_terms = set(re.findall(r"[a-z0-9]+", evidence))
         direct_overlap = sum(
             1 for term in question_terms
@@ -204,6 +205,10 @@ def _deterministic_kb_grade(question: str, docs) -> str:
             if any(alias in evidence for alias in aliases):
                 topic_signal = True
                 break
+        domain_signal = any(
+            topic == "advertis" and ("advertis" in document_domain or "06_advertising" in document_domain)
+            for topic in specific_topics
+        )
         legal_signal = any(
             re.search(r"\b" + re.escape(signal) + r"[a-z]*\b", evidence)
             for signal in legal_signals
@@ -215,7 +220,7 @@ def _deterministic_kb_grade(question: str, docs) -> str:
             # Specific IPR intent (e.g. advertising rules) requires an explicit topic
             # signal plus legal/detail overlap. Ingredient lists must not pass merely
             # because they contain AYUSH/formulation words.
-            if topic_signal and (legal_signal or direct_overlap >= 2):
+            if topic_signal and (legal_signal or direct_overlap >= 2 or domain_signal):
                 return "good"
         elif direct_overlap >= 2:
             return "good"

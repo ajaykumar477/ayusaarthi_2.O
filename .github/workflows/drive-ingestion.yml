@@ -24,7 +24,7 @@ jobs:
       # Qdrant Cloud
       QDRANT_URL: ${{ secrets.QDRANT_URL }}
       QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
-      QDRANT_COLLECTION_NAME: enterprise-it-support-kb-v1
+      QDRANT_COLLECTION_NAME: enterprise-it-support-kb-nemotron-embed-1b-v1
 
       # Neon PostgreSQL
       DATABASE_URL: ${{ secrets.DATABASE_URL }}

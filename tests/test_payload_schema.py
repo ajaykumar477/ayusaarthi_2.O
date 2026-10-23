@@ -45,6 +45,7 @@ def test_canonical_payload_values_are_derived_from_stored_text():
     assert set(payload) == {
         "chunk_id",
         "document_id",
+        "content_hash",
         "domain",
         "sub_domain",
         "chunk_type",
@@ -54,6 +55,7 @@ def test_canonical_payload_values_are_derived_from_stored_text():
         "chunk_text",
     }
     assert payload["char_count"] == len(payload["chunk_text"])
+    assert payload["content_hash"] == ""
 
 
 def test_payload_uses_chunk_type_from_chunk_metadata():
