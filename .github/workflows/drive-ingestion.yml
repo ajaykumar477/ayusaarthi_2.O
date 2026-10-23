@@ -1,0 +1,65 @@
+name: Google Drive Document Ingestion
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Prevent concurrent ingestion runs.
+concurrency:
+  group: google-drive-ingestion
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    name: Ingest new or pending documents
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    env:
+      # NVIDIA embeddings
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+
+      # Qdrant Cloud
+      QDRANT_URL: ${{ secrets.QDRANT_URL }}
+      QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
+      QDRANT_COLLECTION_NAME: enterprise-it-support-kb-v1
+
+      # Neon PostgreSQL
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      # NVIDIA-compatible embedding API
+      EMBEDDING_PROVIDER: nvidia
+      EMBEDDING_API_BASE_URL: https://integrate.api.nvidia.com/v1
+      EMBEDDING_API_MODEL: nvidia/nemotron-3-embed-1b
+      EMBEDDING_DIMENSION: "2048"
+      EMBEDDING_BATCH_SIZE: "4"
+
+      # Google Drive service-account authentication
+      GOOGLE_DRIVE_AUTH_MODE: service_account
+      GOOGLE_DRIVE_ROOT_FOLDER_ID: ${{ vars.GOOGLE_DRIVE_ROOT_FOLDER_ID }}
+      GOOGLE_DRIVE_IGNORED_FOLDER_IDS: ${{ vars.GOOGLE_DRIVE_IGNORED_FOLDER_IDS }}
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Check Python files
+        run: python -m compileall backend
+
+      - name: Run existing ingestion workflow
+        run: python -m backend.colab_bulk_ingest --project-root .
