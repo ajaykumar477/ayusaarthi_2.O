@@ -29,6 +29,11 @@ def _qdrant_url() -> str:
     return url
 
 
+def _qdrant_api_key() -> str | None:
+    key = settings.qdrant_api_key.strip()
+    return key or None
+
+
 def _embed_with_nvidia(
     texts: list[str], *, input_type: str | None = None
 ) -> list[list[float]]:
@@ -291,7 +296,7 @@ def get_qdrant_client() -> QdrantClient:
     if _qdrant_client is None:
         _qdrant_client = QdrantClient(
             url=_qdrant_url(),
-            api_key=settings.qdrant_api_key or None,
+            api_key=_qdrant_api_key(),
             timeout=60,
         )
         logger.info("Qdrant client initialized")

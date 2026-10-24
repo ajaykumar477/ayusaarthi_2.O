@@ -63,7 +63,7 @@ def search(mode_label: str, vector: list[float], limit: int) -> None:
     settings = get_settings()
     client = QdrantClient(
         url=settings.qdrant_url.strip(),
-        api_key=settings.qdrant_api_key or None,
+        api_key=settings.qdrant_api_key.strip() or None,
         timeout=60,
     )
     collection = settings.qdrant_collection_name
