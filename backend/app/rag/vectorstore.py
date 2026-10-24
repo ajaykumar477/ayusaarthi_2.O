@@ -281,10 +281,11 @@ def get_qdrant_client() -> QdrantClient:
     """Lazy-load the Qdrant client."""
     global _qdrant_client
     if _qdrant_client is None:
-        if not settings.qdrant_url:
+        qdrant_url = settings.qdrant_url.strip()
+        if not qdrant_url:
             raise RuntimeError("QDRANT_URL is not configured")
         _qdrant_client = QdrantClient(
-            url=settings.qdrant_url,
+            url=qdrant_url,
             api_key=settings.qdrant_api_key or None,
             timeout=60,
         )

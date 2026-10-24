@@ -36,7 +36,7 @@ The API validates that each returned embedding has the configured dimension and 
 
 ## 3. Configure Qdrant Cloud
 
-Set `QDRANT_URL`, `QDRANT_API_KEY`, and `QDRANT_COLLECTION_NAME=enterprise-it-support-kb-v1`. The new collection is created on first ingestion if absent. Confirm that no vectors are stored in this new collection before initial indexing; do not manually point the backend at the old collection if you intend a clean rebuild.
+Set `QDRANT_URL`, `QDRANT_API_KEY`, and `QDRANT_COLLECTION_NAME=enterprise-it-support-kb-v1`. Store `QDRANT_URL` as one line with no surrounding quotes or trailing whitespace. The application trims accidental surrounding whitespace, but the GitHub secret should still be corrected at the source. The new collection is created on first ingestion if absent. Confirm that no vectors are stored in this new collection before initial indexing; do not manually point the backend at the old collection if you intend a clean rebuild.
 
 Payloads retain the existing canonical fields and add `content_hash` so recovery/reconciliation can validate which source-file version a point belongs to. The validator in `app/services/qdrant_validation.py` recognizes this field.
 
