@@ -21,6 +21,14 @@ settings = get_settings()
 _qdrant_client: Optional[QdrantClient] = None
 
 
+def _qdrant_url() -> str:
+    """Return the Qdrant endpoint without whitespace copied from a secret store."""
+    url = settings.qdrant_url.strip()
+    if not url:
+        raise RuntimeError("QDRANT_URL is not configured")
+    return url
+
+
 def _embed_with_nvidia(
     texts: list[str], *, input_type: str | None = None
 ) -> list[list[float]]:
@@ -281,11 +289,8 @@ def get_qdrant_client() -> QdrantClient:
     """Lazy-load the Qdrant client."""
     global _qdrant_client
     if _qdrant_client is None:
-        qdrant_url = settings.qdrant_url.strip()
-        if not qdrant_url:
-            raise RuntimeError("QDRANT_URL is not configured")
         _qdrant_client = QdrantClient(
-            url=qdrant_url,
+            url=_qdrant_url(),
             api_key=settings.qdrant_api_key or None,
             timeout=60,
         )

@@ -62,7 +62,7 @@ def embed(text: str, mode: str | None) -> tuple[list[float] | None, str | None]:
 def search(mode_label: str, vector: list[float], limit: int) -> None:
     settings = get_settings()
     client = QdrantClient(
-        url=settings.qdrant_url,
+        url=settings.qdrant_url.strip(),
         api_key=settings.qdrant_api_key or None,
         timeout=60,
     )
