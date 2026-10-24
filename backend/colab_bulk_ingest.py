@@ -7,6 +7,7 @@ import os
 import sys
 from pathlib import Path
 
+
 def _configure_environment(args: argparse.Namespace) -> None:
     """Set paths before importing application modules that cache settings."""
     root = Path(args.project_root).resolve()
@@ -37,7 +38,11 @@ def _validate_registry() -> dict:
         for row in rows
         if row["expected_chunk_count"] != row["indexed_chunk_count"]
     ]
-    return {"indexed_files": len(rows), "registry_count_mismatches": mismatches, "database": "Neon PostgreSQL"}
+    return {
+        "indexed_files": len(rows),
+        "registry_count_mismatches": mismatches,
+        "database": "Neon PostgreSQL",
+    }
 
 
 def main() -> int:
@@ -65,6 +70,14 @@ def main() -> int:
     parser.add_argument(
         "--service-account",
         help="Override GOOGLE_SERVICE_ACCOUNT_FILE for this run.",
+    )
+    parser.add_argument(
+        "--allow-partial",
+        action="store_true",
+        help=(
+            "Return success when ingestion completes and registry validation "
+            "passes, even if individual files fail."
+        ),
     )
     args = parser.parse_args()
 
@@ -96,9 +109,15 @@ def main() -> int:
         raise RuntimeError("QDRANT_URL and QDRANT_COLLECTION_NAME are required")
     if settings.google_drive_auth_mode.lower() != "oauth" and not (
         settings.google_service_account_json.strip()
-        or (settings.google_service_account_file and Path(settings.google_service_account_file).is_file())
+        or (
+            settings.google_service_account_file
+            and Path(settings.google_service_account_file).is_file()
+        )
     ):
-        raise RuntimeError("Configure GOOGLE_SERVICE_ACCOUNT_JSON or GOOGLE_SERVICE_ACCOUNT_FILE, or explicitly choose OAuth for local use")
+        raise RuntimeError(
+            "Configure GOOGLE_SERVICE_ACCOUNT_JSON or GOOGLE_SERVICE_ACCOUNT_FILE, "
+            "or explicitly choose OAuth for local use"
+        )
 
     Path(settings.drive_temp_dir).mkdir(parents=True, exist_ok=True)
 
@@ -120,27 +139,48 @@ def main() -> int:
     registry = get_ingestion_summary()
     validation = _validate_registry()
 
-    print(json.dumps(
-        {
-            "sync_result": result,
-            "ingestion_summary": registry,
-            "registry_validation": validation,
-            "database": "Neon PostgreSQL (ingestion registry and chat audit tables)",
-        },
-        indent=2,
-        default=str,
-    ))
-
-    if result.get("status") != "completed":
-        return 1
-    if validation["registry_count_mismatches"]:
-        return 2
-    if result.get("failed", 0):
-        logging.warning(
-            "%d files did not finish successfully. Inspect the PostgreSQL registry and retry.",
-            result["failed"],
+    print(
+        json.dumps(
+            {
+                "sync_result": result,
+                "ingestion_summary": registry,
+                "registry_validation": validation,
+                "database": "Neon PostgreSQL (ingestion registry and chat audit tables)",
+            },
+            indent=2,
+            default=str,
         )
-        return 3
+    )
+
+    # A failed overall sync is always a failure, regardless of --allow-partial.
+    if result.get("status") != "completed":
+        logging.error("Ingestion did not complete successfully.")
+        return 1
+
+    # Registry inconsistencies are always failures, regardless of --allow-partial.
+    if validation["registry_count_mismatches"]:
+        logging.error(
+            "Registry validation failed: %d mismatch(es) found.",
+            len(validation["registry_count_mismatches"]),
+        )
+        return 2
+
+    failed_count = int(result.get("failed", 0) or 0)
+    if failed_count:
+        logging.warning(
+            "%d file(s) did not finish successfully. Review the file-level errors "
+            "and retry files that can be processed.",
+            failed_count,
+        )
+
+        if not args.allow_partial:
+            return 3
+
+        logging.warning(
+            "Partial ingestion accepted because --allow-partial was supplied. "
+            "Failed files remain unresolved and were not marked successful by this option."
+        )
+
     return 0
 
 
