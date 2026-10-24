@@ -17,7 +17,8 @@ This backend stores **ingestion metadata and chat audit history in Neon PostgreS
 2. Copy its connection string. Prefer Neon's pooled connection string for a web application; keep `sslmode=require` in the connection string.
 3. Set `DATABASE_URL` in Render's backend service environment variables. The service creates the required tables at startup.
 4. The same database stores separate `ingestion_files`, `ingestion_chunks`, and `query_audit` tables.
-5. For local migration/preflight work, merge the variables from `backend/.env.example` into the repository-root `.env` (the settings module reads that root file), or export them in your shell. Do not replace an existing `.env` blindly, and never commit it. In particular, change any old `QDRANT_COLLECTION_NAME=it-support-kb` entry to `QDRANT_COLLECTION_NAME=enterprise-it-support-kb-v1` for this new index; an existing `.env` value overrides the code default.
+5. Keep `sslmode=require` in `DATABASE_URL`. The pool validates connections when they are checked out and recycles them before they become stale, which avoids errors such as `SSL connection has been closed unexpectedly` after the Render service has been idle. The defaults are `POSTGRES_POOL_MAX_LIFETIME_SECONDS=1800` and `POSTGRES_POOL_MAX_IDLE_SECONDS=300`.
+6. For local migration/preflight work, merge the variables from `backend/.env.example` into the repository-root `.env` (the settings module reads that root file), or export them in your shell. Do not replace an existing `.env` blindly, and never commit it. In particular, change any old `QDRANT_COLLECTION_NAME=it-support-kb` entry to `QDRANT_COLLECTION_NAME=enterprise-it-support-kb-v1` for this new index; an existing `.env` value overrides the code default.
 
 ## 2. Configure NVIDIA embeddings
 

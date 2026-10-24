@@ -4,26 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_name }}</title>
+  <link rel="icon" type="image/png" href="/static/img/ayusaarthi-centered.png" />
   <link rel="stylesheet" href="/static/css/style.css" />
 </head>
 <body>
-  <div class="ipr-watermark-wrapper" aria-hidden="true">
-    <svg class="ipr-watermark-svg" viewBox="0 0 500 500" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="250" cy="250" r="235" stroke="currentColor" stroke-width="2.5" stroke-dasharray="6 4" />
-      <circle cx="250" cy="250" r="222" stroke="currentColor" stroke-width="1.5" />
-      <circle cx="250" cy="250" r="150" stroke="currentColor" stroke-width="1.5" />
-      <path id="ipr-text-path-top" d="M 60,250 A 190,190 0 0,1 440,250" />
-      <path id="ipr-text-path-bottom" d="M 440,250 A 190,190 0 0,1 60,250" />
-      <text fill="currentColor" font-size="13.5" font-weight="600" letter-spacing="3.5" text-anchor="middle">
-        <textPath href="#ipr-text-path-top" startOffset="50%">INTELLECTUAL PROPERTY RIGHTS</textPath>
-      </text>
-      <text fill="currentColor" font-size="11" font-weight="500" letter-spacing="3" text-anchor="middle">
-        <textPath href="#ipr-text-path-bottom" startOffset="50%">AYUSH LAW &amp; POLICY • STATUTORY FRAMEWORK</textPath>
-      </text>
-      <text x="250" y="275" fill="currentColor" font-size="56" font-weight="800" letter-spacing="4" text-anchor="middle">IPR</text>
-      <text x="250" y="300" fill="currentColor" font-size="11.5" font-weight="600" letter-spacing="2.5" text-anchor="middle">PATENT • TKDL • GI • TRADEMARK</text>
-    </svg>
-  </div>
   <div class="shell">
     <aside class="sidebar">
       <div>
@@ -53,7 +37,7 @@
           <label class="select-wrap">Language
             <select id="language" aria-label="Answer language">
               <option>English</option><option>Hindi</option><option>Sanskrit</option>
-              <option>Tamil</option><option>Telugu</option><option>Marathi</option><option>Bengali</option><option>Auto-detect</option>
+              <option>Tamil</option><option>Telugu</option><option>Marathi</option><option>Bengali</option><option>Kannada</option><option>Auto-detect</option>
             </select>
           </label>
           <select class="domain-select" aria-label="Knowledge domain"><option>All Legal Domains</option></select>
@@ -115,7 +99,7 @@
     </aside>
   </div>
 
-  <div id="uploadModal" class="modal hidden">
+  <!-- <div id="uploadModal" class="modal hidden">
     <div class="modal-card">
       <div class="modal-head"><h2>Ingest Company Document</h2><button id="closeUpload" type="button">x</button></div>
       <p class="muted">Upload a PDF or DOCX. The document is chunked, embedded, and indexed into Qdrant.</p>
@@ -123,7 +107,7 @@
       <input id="fileInput" type="file" accept=".pdf,.docx" />
       <button id="uploadBtn" class="send-btn full" type="button">Index Document</button>
       <div id="uploadStatus" class="upload-status"></div>
-    </div>
+    </div> -->
   </div>
   <script src="/static/js/app.js"></script>
 </body>

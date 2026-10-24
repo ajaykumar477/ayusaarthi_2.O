@@ -37,6 +37,9 @@ def get_pool() -> ConnectionPool:
             min_size=min_size,
             max_size=max_size,
             timeout=15,
+            check=ConnectionPool.check_connection,
+            max_lifetime=max(60.0, settings.postgres_pool_max_lifetime_seconds),
+            max_idle=max(30.0, settings.postgres_pool_max_idle_seconds),
             kwargs={"row_factory": dict_row},
             open=False,
         )

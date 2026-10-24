@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     database_url: str = ""
     postgres_pool_min_size: int = 1
     postgres_pool_max_size: int = 5
+    # Recycle connections before managed PostgreSQL services commonly expire them.
+    postgres_pool_max_lifetime_seconds: float = 1800.0
+    postgres_pool_max_idle_seconds: float = 300.0
 
     # --- LLM / chat answer generation ---
     openai_api_key: str = ""
