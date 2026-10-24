@@ -106,6 +106,11 @@ For Render Free, use GitHub Actions as the scheduled runner. This runs the sync 
 5. Run the workflow manually once to test it. By default, it is scheduled every 6 hours (UTC). GitHub-hosted runners have their own execution limits; the workflow is configured with a 180-minute timeout.
 6. After the run, review the GitHub Actions logs and use `GET /api/admin/ingestion/status` (with the admin key) to inspect the database registry. The backend service must be awake for the status API call, but ingestion itself is performed by the workflow runner.
 
+If the values are stored under a GitHub Actions **Environment** instead of repository secrets, add
+`environment: <environment-name>` to the job in `.github/workflows/drive-ingestion.yml`. Without
+that binding, `${{ secrets.DATABASE_URL }}` is empty in the runner even though the value appears in
+the Environment settings. The current workflow uses the `ayusaarthi` environment.
+
 The sync performs a recursive Drive inventory scan. It re-embeds new/changed content and skips unchanged content when the PostgreSQL registry and Qdrant points validate correctly. A rename updates metadata without requiring embeddings if the extracted content has not changed. The deletion policy defaults to `mark`; set `DRIVE_DELETE_POLICY=delete` only if you explicitly want missing files' vectors deleted. The workflow uses `concurrency` to avoid overlapping scheduled/manual runs.
 
 ## 9. Verify deployment

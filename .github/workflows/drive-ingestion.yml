@@ -15,6 +15,7 @@ jobs:
   ingest:
     name: Ingest new or pending documents
     runs-on: ubuntu-latest
+    environment: ayusaarthi
     timeout-minutes: 90
 
     env:
