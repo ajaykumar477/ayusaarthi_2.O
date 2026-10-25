@@ -62,5 +62,5 @@ jobs:
       - name: Check Python files
         run: python -m compileall backend
 
-            - name: Run existing ingestion workflow
-        run: python -m backend.colab_bulk_ingest --project-root . --allow-partial
+      - name: Run existing ingestion workflow
+        run: python -m backend.colab_bulk_ingest --project-root . --allow-partial

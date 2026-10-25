@@ -314,9 +314,17 @@ def ensure_collection() -> None:
     client = get_qdrant_client()
     collection_name = settings.qdrant_collection_name
     desired_dim = settings.embedding_dimension
-    collections = [c.name for c in client.get_collections().collections]
+    exists = False
+    try:
+        exists = client.collection_exists(collection_name)
+    except Exception:
+        try:
+            client.get_collection(collection_name)
+            exists = True
+        except Exception:
+            exists = False
 
-    if collection_name in collections:
+    if exists:
         info = client.get_collection(collection_name)
         vec_cfg = info.config.params.vectors
         if isinstance(vec_cfg, dict):
