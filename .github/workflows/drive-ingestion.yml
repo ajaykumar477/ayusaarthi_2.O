@@ -1,7 +1,11 @@
 name: Google Drive Document Ingestion
 
 on:
-  workflow_dispatch:
+  workflow_dispatch:        # Keeps the manual "Run workflow" button
+  schedule:
+    # Runs every day at 00:00 UTC (5:30 AM IST)
+    - cron: '0 */6 * * *'
+
 
 permissions:
   contents: read
@@ -63,4 +67,4 @@ jobs:
         run: python -m compileall backend
 
       - name: Run existing ingestion workflow
-        run: python -m backend.colab_bulk_ingest --project-root . --allow-partial
+        run: python -m backend.colab_bulk_ingest --project-root . --allow-partial
