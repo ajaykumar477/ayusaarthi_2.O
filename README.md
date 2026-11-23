@@ -1,18 +1,59 @@
-# Ayusaarthi
+# Ayusaarthi — Enterprise IT Support Agentic RAG Copilot
 
-An end-to-end **Forward Deployed Engineer (FDE) project** that turns a notebook-style Agentic RAG workflow into a deployable internal product using **LangGraph, FastAPI, Qdrant Cloud, Neon PostgreSQL, NVIDIA embeddings, Groq, Tavily, HTML, CSS, and JavaScript**.
+An end-to-end **Forward Deployed Engineer (FDE) project** that turns a notebook-style Agentic RAG workflow into a deployable internal product.
+
+![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
+![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
+![LangGraph](https://img.shields.io/badge/Agent-LangGraph-orange)
+![Qdrant](https://img.shields.io/badge/VectorDB-Qdrant%20Cloud-red)
+![PostgreSQL](https://img.shields.io/badge/DB-Neon%20PostgreSQL-336791)
+
+**Stack:** LangGraph · FastAPI · Qdrant Cloud · Neon PostgreSQL · NVIDIA Embeddings · Groq · Tavily · HTML / CSS / JavaScript
 
 ---
 
-## 1. Business Problem
+## Table of Contents
+
+1. [Overview](#1-overview)
+2. [Business Problem](#2-business-problem)
+3. [Why This Is an FDE Project](#3-why-this-is-an-fde-project)
+4. [Architecture](#4-architecture)
+5. [Agentic RAG Workflow](#5-agentic-rag-workflow)
+6. [Technology Stack](#6-technology-stack)
+7. [Project Structure](#7-project-structure)
+8. [Getting Started](#8-getting-started)
+9. [Knowledge Ingestion](#9-knowledge-ingestion)
+10. [Demo Scenarios](#10-demo-scenarios)
+11. [API Reference](#11-api-reference)
+12. [Qdrant Payload Validation](#12-qdrant-payload-validation)
+
+---
+
+## 1. Overview
+
+Ayusaarthi is a secure **IT Support Copilot** for internal employees. It answers questions from trusted private company documents first, checks whether the retrieved evidence is good enough, and only falls back to public web search when it is not.
+
+**Key capabilities**
+
+- Searches the private knowledge base (Qdrant Cloud) first.
+- Grades retrieved evidence before answering.
+- Falls back to Tavily web search only when private knowledge is insufficient.
+- Rewrites weak queries and retries, with a retry guard to prevent loops.
+- Generates grounded answers with citations.
+- Shows the full decision path (trace) for transparency and debugging.
+- Lets authorized staff upload new company documents without touching code.
+
+---
+
+## 2. Business Problem
 
 ### Customer
+
 **NovaRetail**, a fictional 3,000-employee retail company.
 
 ### Problem
-The internal IT team maintains many documents: VPN instructions, password rules, MFA policy, software installation rules, laptop troubleshooting guides, and service-desk runbooks.
 
-Employees still create repetitive support tickets because:
+The internal IT team maintains many documents: VPN instructions, password rules, MFA policy, software installation rules, laptop troubleshooting guides, and service-desk runbooks. Employees still raise repetitive support tickets because:
 
 - They do not know where the correct document is.
 - Traditional keyword search returns too many results.
@@ -21,19 +62,14 @@ Employees still create repetitive support tickets because:
 - Some questions require current vendor information from the public web.
 
 ### Example
-An employee asks:
 
-> **“How do I connect to the company VPN from home?”**
-
-The answer exists in the private company KB, so the system should **not search the public internet**.
-
-Another employee asks:
-
-> **“What is the latest Microsoft Teams outage guidance?”**
-
-The internal KB may not contain current outage information. The system should recognize weak private evidence, use an external search, grade that evidence, and answer with an external-source warning.
+| Employee asks | Where the answer lives | Expected behaviour |
+|---|---|---|
+| "How do I connect to the company VPN from home?" | Private company KB | Answer from the KB. **Do not** search the public internet. |
+| "What is the latest Microsoft Teams outage guidance?" | Not in the KB (current vendor info) | Detect weak private evidence, search the web, grade it, and answer with an **external-source warning**. |
 
 ### Business Goal
+
 Build a secure IT Support Copilot that:
 
 1. Searches trusted private knowledge first.
@@ -46,9 +82,9 @@ Build a secure IT Support Copilot that:
 
 ---
 
-## 2. Why This Is an FDE Project
+## 3. Why This Is an FDE Project
 
-A Forward Deployed Engineer does more than create an LLM notebook. The FDE must turn the customer's problem into a usable product.
+A Forward Deployed Engineer does more than build an LLM notebook. The FDE turns the customer's problem into a usable product. This repository demonstrates every layer of that journey:
 
 ```text
 Customer Problem
@@ -72,115 +108,56 @@ Deployment
 Observe + Improve
 ```
 
-This repository demonstrates each layer.
-
 ---
 
-## 3. Simple Architecture
+## 4. Architecture
 
-```text
-                   ┌─────────────────────┐
-                   │   Employee / User   │
-                   └──────────┬──────────┘
-                              │
-                              ▼
-                   ┌─────────────────────┐
-                   │ HTML/CSS/JavaScript │
-                   │      Web UI         │
-                   └──────────┬──────────┘
-                              │ POST /api/chat
-                              ▼
-                   ┌─────────────────────┐
-                   │       FastAPI       │
-                   └──────────┬──────────┘
-                              │
-                              ▼
-                   ┌─────────────────────┐
-                   │     LangGraph       │
-                   │ Agentic RAG Control │
-                   └──────────┬──────────┘
-                              │
-               ┌──────────────┴──────────────┐
-               │                             │
-               ▼                             ▼
-       ┌───────────────┐              ┌──────────────┐
-       │ Private KB    │              │ Tavily Web   │
-       │ Qdrant Cloud  │              │ Search       │
-       └───────┬───────┘              └──────┬───────┘
-               │                             │
-               └──────────────┬──────────────┘
-                              ▼
-                     ┌────────────────┐
-                     │ Groq LLM       │
-                     │ Grounded Answer│
-                     └────────────────┘
+```mermaid
+flowchart TD
+    U[Employee / User] --> FE[HTML / CSS / JavaScript Web UI]
+    FE -->|POST /api/chat| API[FastAPI]
+    API --> LG[LangGraph - Agentic RAG Control]
+    LG --> KB[(Private KB - Qdrant Cloud)]
+    LG --> WEB[Tavily Web Search]
+    KB --> LLM[Groq LLM - Grounded Answer]
+    WEB --> LLM
+    API --> PG[(Neon PostgreSQL - Ingestion and Chat Records)]
 ```
 
 ---
 
-## 4. Agentic RAG Workflow
+## 5. Agentic RAG Workflow
 
-This follows the same core implementation pattern as the reference notebook.
+### Workflow diagram
 
-```text
-Question
-   ↓
-[1] Route Question
-   ├── Greeting / simple chat ─────────────→ Direct Answer
-   │
-   └── IT support question
-                ↓
-[2] Retrieve from Private Qdrant KB
-                ↓
-[3] Grade Private Evidence
-       ┌────────┴────────┐
-       │                 │
-     GOOD               WEAK
-       │                 │
-       ▼                 ▼
-Generate from KB    [4] Tavily Web Search
-                         ↓
-                  [5] Grade Web Evidence
-                    ┌────┴─────┐
-                    │          │
-                  GOOD        WEAK
-                    │          │
-                    ▼          ▼
-              Generate Web  [6] Rewrite Query
-                               ↓
-                         Retry Private KB
-                               ↓
-                        Max retry reached?
-                               ↓
-                    Insufficient Evidence
+```mermaid
+flowchart TD
+    Q([Question]) --> R{1. Route question}
+    R -->|Greeting / simple chat| D[Direct answer]
+    R -->|IT support question| K[2. Retrieve from private Qdrant KB]
+    K --> G{3. Grade private evidence}
+    G -->|GOOD| A1[Generate answer from KB]
+    G -->|WEAK| W[4. Tavily web search]
+    W --> WG{5. Grade web evidence}
+    WG -->|GOOD| A2[Generate answer from web]
+    WG -->|WEAK| RW[6. Rewrite query]
+    RW --> M{Max retries reached?}
+    M -->|No| K
+    M -->|Yes| X[Insufficient evidence response]
 ```
 
-### Why Agentic?
+### Why "Agentic"?
 
-Normal RAG does approximately this:
+| Approach | Flow |
+|---|---|
+| **Normal RAG** | Question → Retrieve → Generate |
+| **Agentic RAG (this project)** | Question → Route → Retrieve → Evaluate evidence → Choose KB or Web → Rewrite if needed → Retry → Generate grounded answer |
 
-```text
-Question → Retrieve → Generate
-```
-
-This project makes decisions:
-
-```text
-Question
- → Route
- → Retrieve
- → Evaluate evidence
- → Choose KB or Web
- → Rewrite if needed
- → Retry
- → Generate grounded answer
-```
-
-The system therefore controls **what to do next** based on its current state.
+The system controls **what to do next** based on its current state, instead of blindly answering from whatever was retrieved.
 
 ---
 
-## 5. Main Technology Stack
+## 6. Technology Stack
 
 | Layer | Technology | Purpose |
 |---|---|---|
@@ -189,30 +166,30 @@ The system therefore controls **what to do next** based on its current state.
 | Embeddings | NVIDIA `nvidia/nemotron-3-embed-1b` | Remote 2048-dimensional embeddings |
 | Vector DB | Qdrant Cloud | Private Ayusaarthi knowledge base |
 | Audit and metadata | Neon PostgreSQL | Durable ingestion and chat records |
-| External search | Tavily | Fallback when company KB is insufficient |
+| External search | Tavily | Fallback when the company KB is insufficient |
 | API | FastAPI | Backend and REST endpoints |
-| Frontend | HTML/CSS/JavaScript | Employee-facing interface |
+| Frontend | HTML / CSS / JavaScript | Employee-facing interface |
 | Audit | SQLite | Basic decision-path logging |
 | Packaging | Docker | Reproducible deployment |
 
 ---
 
-## 6. Project Structure
+## 7. Project Structure
 
 ```text
 Enterprise-IT-Support-Agentic-RAG-Copilot/
 │
 ├── backend/
-│   ├── app/                       # FastAPI, RAG, ingestion and audit code
-│   ├── ingest_sample_kb.py        # Sample knowledge-base ingestion
-│   ├── sync_drive.py              # Google Drive synchronization
-│   ├── colab_bulk_ingest.py       # Bulk ingestion utility
-│   ├── requirements.txt           # Backend dependencies
-│   └── run.py                     # Backend development entry point
+│   ├── app/                      # FastAPI, RAG, ingestion and audit code
+│   ├── ingest_sample_kb.py       # Sample knowledge-base ingestion
+│   ├── sync_drive.py             # Google Drive synchronization
+│   ├── colab_bulk_ingest.py      # Bulk ingestion utility
+│   ├── requirements.txt          # Backend dependencies
+│   └── run.py                    # Backend development entry point
 │
 ├── frontend/
-│   ├── templates/index.html       # Server-rendered application shell
-│   └── static/                    # CSS, JavaScript and images
+│   ├── templates/index.html      # Server-rendered application shell
+│   └── static/                   # CSS, JavaScript and images
 │
 ├── data/
 │   └── sample_kb/
@@ -230,23 +207,21 @@ Enterprise-IT-Support-Agentic-RAG-Copilot/
 
 ---
 
-## 7. Setup
+## 8. Getting Started
 
-### Step 1 — Create virtual environment
+### Step 1 — Create a virtual environment
 
 ```bash
 python -m venv venv
 ```
 
-Windows:
+Activate it:
 
 ```bash
+# Windows
 venv\Scripts\activate
-```
 
-macOS/Linux:
-
-```bash
+# macOS / Linux
 source venv/bin/activate
 ```
 
@@ -256,7 +231,7 @@ source venv/bin/activate
 pip install -r backend/requirements.txt
 ```
 
-### Step 3 — Configure environment
+### Step 3 — Configure environment variables
 
 Copy `.env.example` to `.env` in the project root and fill in the values for your environment:
 
@@ -293,7 +268,7 @@ GOOGLE_DRIVE_IGNORED_FOLDER_IDS=folder_id_to_skip_1,folder_id_to_skip_2
 GOOGLE_SERVICE_ACCOUNT_JSON=your_service_account_json
 ```
 
-#### Environment Variable Reference
+#### Environment variable reference
 
 | Variable | Description | Example | Required |
 |---|---|---|---|
@@ -301,9 +276,9 @@ GOOGLE_SERVICE_ACCOUNT_JSON=your_service_account_json
 | `OPENAI_BASE_URL` | Base URL for the chat provider | `https://api.groq.com/openai/v1` | ✅ Yes |
 | `NVIDIA_API_KEY` | API key for NVIDIA remote embeddings | `nvapi-...` | ✅ Yes |
 | `EMBEDDING_API_MODEL` | NVIDIA embedding model identifier | `nvidia/nemotron-3-embed-1b` | ✅ Yes |
-| `EMBEDDING_DIMENSION` | Vector dimension for the embedding model | `2048` | ✅ Yes |
+| `EMBEDDING_DIMENSION` | Vector dimension of the embedding model | `2048` | ✅ Yes |
 | `TAVILY_API_KEY` | API key for Tavily web search | `tvly-...` | ✅ Yes |
-| `ENABLE_WEB_EVIDENCE_GRADING` | Add an extra LLM quality check before web answers | `false` | Optional |
+| `ENABLE_WEB_EVIDENCE_GRADING` | Adds an extra LLM quality check before web answers | `false` | Optional |
 | `QDRANT_URL` | Qdrant Cloud endpoint | `https://...:6333` | ✅ Yes |
 | `QDRANT_API_KEY` | Qdrant Cloud API key | `...` | ✅ Yes |
 | `QDRANT_COLLECTION_NAME` | Qdrant collection for the current embedding model | `enterprise-it-support-kb-v1` | ✅ Yes |
@@ -312,34 +287,53 @@ GOOGLE_SERVICE_ACCOUNT_JSON=your_service_account_json
 | `GOOGLE_DRIVE_IGNORED_FOLDER_IDS` | Comma-separated IDs or Drive folder URLs to exclude recursively | `1Abc...,1Xyz...` | Optional |
 | `ADMIN_API_KEY` | Secret key for admin endpoints (document ingestion) | `your-secure-key` | ⚠️ Optional (default: `change-me`) |
 
-**⚠️ Important Security Notes:**
+> **⚠️ Security notes**
+>
+> - Never commit `.env` to version control. Add it to `.gitignore`.
+> - Change `ADMIN_API_KEY` to a secure random value in production.
+> - Use environment variables instead of hardcoding secrets.
+> - Restrict API key access to only the services that need them.
 
-- Never commit `.env` to version control. Add it to `.gitignore`.
-- Change `ADMIN_API_KEY` to a secure random value in production.
-- Use environment variables instead of hardcoding secrets.
-- Restrict API key access to only the services that need them.
+### Step 4 — Validate service connections
 
-### Step 4 — Load sample company knowledge
+Before the first indexing run, validate the Neon, Qdrant, and NVIDIA connections:
+
+```bash
+python -m backend.check_connections
+```
+
+### Step 5 — Load the sample company knowledge
 
 ```bash
 python -m backend.ingest_sample_kb
 ```
 
-This demonstrates the RAG ingestion pipeline:
+### Step 6 — Run the application
 
-```text
-Company Documents
-   ↓
-Load Documents
-   ↓
-Chunk Text
-   ↓
-NVIDIA Embeddings
-   ↓
-Qdrant Cloud
+```bash
+python -m backend.run
 ```
 
-### Google Drive synchronization
+| URL | Purpose |
+|---|---|
+| http://127.0.0.1:8080 | Web application |
+| http://127.0.0.1:8080/docs | FastAPI interactive API docs |
+
+---
+
+## 9. Knowledge Ingestion
+
+### Ingestion pipeline
+
+```mermaid
+flowchart LR
+    A[Company documents] --> B[Load documents]
+    B --> C[Chunk text]
+    C --> D[NVIDIA embeddings]
+    D --> E[(Qdrant Cloud)]
+```
+
+### Option A — Google Drive sync
 
 Run an incremental Drive sync from the repository root:
 
@@ -347,184 +341,51 @@ Run an incremental Drive sync from the repository root:
 python -m backend.sync_drive
 ```
 
-The sync scans the configured Drive root recursively. Set
-`GOOGLE_DRIVE_IGNORED_FOLDER_IDS` in the actual root `.env` file (not only in
-`.env.example`) to exclude folders and all descendants. Folder IDs,
-comma-separated values, and Drive folder URLs are supported.
+- The sync scans the configured Drive root **recursively**.
+- Set `GOOGLE_DRIVE_IGNORED_FOLDER_IDS` in the actual root `.env` file (not only in `.env.example`) to exclude folders and all their descendants.
+- Folder IDs, comma-separated values, and Drive folder URLs are all supported.
 
-Before the first indexing run, validate the Neon, Qdrant, and NVIDIA
-connections:
+### Option B — Upload from the web UI
 
-```bash
-python -m backend.check_connections
-```
+The sidebar contains **Add Company Document**. Enter the `ADMIN_API_KEY` from `.env` and upload one of the supported types:
 
-### Step 5 — Run the application
+| Supported formats |
+|---|
+| `.pdf` · `.txt` · `.md` · `.docx` |
 
-```bash
-python -m backend.run
-```
-
-Open:
+The backend then performs:
 
 ```text
-http://127.0.0.1:8080
+Upload → Validate Type → Load Text → Recursive Chunking → Embeddings → Qdrant Indexing → Immediately Available for Retrieval
 ```
 
-FastAPI API docs:
-
-```text
-http://127.0.0.1:8080/docs
-```
+This matters in an FDE engagement: the customer should not have to edit Python every time a new policy is published.
 
 ---
 
-## 8. Classroom Demo Scenarios
+## 10. Demo Scenarios
 
-### Demo A — Private KB Success
-
-Ask:
-
-> **How do I connect to the company VPN from home?**
-
-Expected path:
-
-```text
-Router → KB
-Private KB Retrieval
-KB Grade → GOOD
-Generate from Private KB
-```
-
-Teaching point:
-
-> Trusted internal company knowledge is preferred. No public web call is necessary.
+| Demo | Ask | Expected path | Teaching point |
+|---|---|---|---|
+| **A — Private KB success** | *How do I connect to the company VPN from home?* | Router → KB → Private KB retrieval → KB grade **GOOD** → Generate from private KB | Trusted internal knowledge is preferred; no public web call is needed. |
+| **B — Company policy** | *Can IT support ask me to share my MFA code?* | Router → KB → Private KB retrieval → KB grade **GOOD** → Private KB answer | RAG lets the model answer with company-specific information it was never trained on. The handbook says employees must never share passwords or MFA codes with support staff. |
+| **C — External / current info** | *What is the latest Microsoft Teams outage guidance?* | Router → KB → Private KB retrieval → KB grade **WEAK** → Tavily search → Web grade **GOOD** → Web answer | Agentic RAG can choose another information source instead of answering from irrelevant vectors. |
+| **D — Query rewrite** | *My work communication app is acting strange after the new update. What should I do?* | KB weak → web weak → **Rewrite query** → retry (bounded by a retry guard) | Retrieval failure is not final: the agent can improve the query and try again without looping forever. |
+| **E — Direct conversation** | *Hello!* | Router → **DIRECT** → Direct answer | Not every message needs an expensive vector or web search. |
 
 ---
 
-### Demo B — Company Policy Question
+## 11. API Reference
 
-Ask:
-
-> **Can IT support ask me to share my MFA code?**
-
-The internal handbook says employees must never share passwords or MFA codes with support personnel.
-
-Expected path:
-
-```text
-Router → KB
-Private KB Retrieval
-KB Grade → GOOD
-Private KB Answer
-```
-
-Teaching point:
-
-> RAG allows the model to answer using company-specific information it was never trained on.
-
----
-
-### Demo C — External / Current Information
-
-Ask:
-
-> **What is the latest Microsoft Teams outage guidance?**
-
-Expected path when internal documents do not answer it:
-
-```text
-Router → KB
-Private KB Retrieval
-KB Grade → WEAK
-Tavily Search
-Web Grade → GOOD
-Web Answer
-```
-
-Teaching point:
-
-> Agentic RAG can choose another information source rather than blindly answering from irrelevant vectors.
-
----
-
-### Demo D — Query Rewrite
-
-Ask a deliberately vague question such as:
-
-> **My work communication app is acting strange after the new update. What should I do?**
-
-If both KB and first external retrieval are weak, the workflow can rewrite the query and retry.
-
-Teaching point:
-
-> Retrieval failure does not immediately mean failure. An agent can improve the search query and try again while using a retry guard to avoid loops.
-
----
-
-### Demo E — Direct Conversation
-
-Ask:
-
-> **Hello!**
-
-Expected path:
-
-```text
-Router → DIRECT
-Direct Answer
-```
-
-Teaching point:
-
-> Not every message should trigger expensive vector search or web search.
-
----
-
-## 9. Document Upload Demo
-
-The sidebar contains **Add Company Document**.
-
-Use the `ADMIN_API_KEY` from `.env`.
-
-Upload one of:
-
-- `.pdf`
-- `.txt`
-- `.md`
-- `.docx`
-
-The backend performs:
-
-```text
-Upload
-  ↓
-Validate Type
-  ↓
-Load Text
-  ↓
-Recursive Chunking
-  ↓
-Embeddings
-  ↓
-Qdrant Indexing
-  ↓
-Immediately Available for Retrieval
-```
-
-This is useful in an FDE demonstration because the customer does not want to edit Python every time a new policy is published.
-
----
-
-## 10. API Endpoints
-
-### `GET /api/health`
-
-Health check.
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/health` | None | Health check |
+| `POST` | `/api/chat` | None | Ask a question and receive a grounded answer with its decision trace |
+| `POST` | `/api/ingest` | `X-Admin-Key` header | Upload a document and add its chunks to Qdrant Cloud |
 
 ### `POST /api/chat`
 
-Request:
+**Request**
 
 ```json
 {
@@ -532,7 +393,7 @@ Request:
 }
 ```
 
-Response contains:
+**Response**
 
 ```json
 {
@@ -548,32 +409,44 @@ Response contains:
 }
 ```
 
-### `POST /api/ingest`
-
-Protected by the `X-Admin-Key` request header.
-
-Uploads a document and adds its chunks to Qdrant Cloud.
+| Field | Description |
+|---|---|
+| `answer` | The generated, grounded answer |
+| `source_used` | Which source produced the answer (for example `private_kb`) |
+| `trace` | Step-by-step decision path taken by the agent |
+| `citations` | Sources supporting the answer |
 
 ---
 
-## Qdrant chunk payload validation
+## 12. Qdrant Payload Validation
 
-Google Drive ingestion writes exactly these nine fields to each Qdrant point:
-`chunk_id`, `document_id`, `domain`, `sub_domain`, `chunk_type`, `section_label`,
-`chunk_order`, `char_count`, and `chunk_text`. File names, Drive links, hashes,
-timestamps, and processing status remain in the SQLite ingestion registry.
+Google Drive ingestion writes **exactly nine fields** to each Qdrant point:
 
-Run the read-only validator against a bounded sample of the configured collection
-with:
+| # | Field |
+|---|---|
+| 1 | `chunk_id` |
+| 2 | `document_id` |
+| 3 | `domain` |
+| 4 | `sub_domain` |
+| 5 | `chunk_type` |
+| 6 | `section_label` |
+| 7 | `chunk_order` |
+| 8 | `char_count` |
+| 9 | `chunk_text` |
+
+File names, Drive links, hashes, timestamps, and processing status stay in the **SQLite ingestion registry**, not in Qdrant.
+
+Run the read-only validator against a bounded sample of the configured collection:
 
 ```powershell
 python -m app.services.qdrant_validation --limit 100
 ```
 
-The validator reports missing or unexpected payload keys, invalid values,
-character-count and chunk-order errors, and collection vector dimension
-mismatches. It does not update, delete, or recreate a collection. Existing
-legacy points should be reviewed using this report before an explicitly
-approved migration.
-#   a y u s a a r t h i _ 2 . O  
- 
+The validator reports:
+
+- Missing or unexpected payload keys
+- Invalid values
+- Character-count and chunk-order errors
+- Collection vector-dimension mismatches
+
+It **does not** update, delete, or recreate a collection. Review the report for any legacy points before running an explicitly approved migration.
