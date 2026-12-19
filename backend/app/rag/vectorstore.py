@@ -4,6 +4,7 @@ import json
 import math
 import re
 import time
+import urllib.error
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 import uuid
@@ -19,6 +20,10 @@ from backend.app.services.ingestion import build_qdrant_payload
 logger = logging.getLogger(__name__)
 settings = get_settings()
 _qdrant_client: Optional[QdrantClient] = None
+
+
+class EmbeddingProviderError(RuntimeError):
+    """Raised when the primary and optional fallback embedding providers fail."""
 
 
 def _qdrant_url() -> str:
@@ -37,55 +42,111 @@ def _qdrant_api_key() -> str | None:
 def _embed_with_nvidia(
     texts: list[str], *, input_type: str | None = None
 ) -> list[list[float]]:
-    """Request NVIDIA embeddings; query mode is used only by retrieval."""
-    if not settings.nvidia_api_key:
-        raise RuntimeError("NVIDIA_API_KEY is missing. Configure an NVIDIA API key.")
+    """Request embeddings using query mode for retrieval and passage mode for indexing."""
+    input_type = input_type or settings.embedding_document_input_type
+    if input_type not in {"query", "passage"}:
+        raise ValueError("input_type must be 'query' or 'passage'")
 
     model = settings.embedding_api_model.strip()
     if not model or any(character.isspace() for character in model):
         raise RuntimeError(
             "EMBEDDING_API_MODEL must be an NVIDIA model ID such as "
-            "'nvidia/nemotron-3-embed-1b', not a display name."
+            "'nvidia/nemotron-3.5-embed-1b', not a display name."
         )
     payload = {
         "input": texts,
         "model": model,
+        "input_type": input_type,
         "encoding_format": "float",
+        "truncate": "END",
     }
-    # Keep document-indexing calls byte-for-byte equivalent at the payload level:
-    # embed_texts() does not pass input_type. Retrieval explicitly requests query mode.
-    if input_type is not None:
-        if input_type not in {"query", "passage"}:
-            raise ValueError("input_type must be 'query' or 'passage'")
-        payload["input_type"] = input_type
-    request = Request(
-        f"{settings.embedding_api_base_url.rstrip('/')}/embeddings",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {settings.nvidia_api_key}",
-        },
-        method="POST",
-    )
-    try:
-        with urlopen(request, timeout=settings.embedding_api_timeout_seconds) as response:
-            result = json.load(response)
-    except HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"NVIDIA embedding request failed ({exc.code}): {detail}") from exc
-    except URLError as exc:
-        raise RuntimeError(f"NVIDIA embedding request failed: {exc.reason}") from exc
 
-    embeddings = result.get("data")
-    if not isinstance(embeddings, list) or len(embeddings) != len(texts):
-        raise RuntimeError("NVIDIA returned an unexpected number of embeddings")
-    vectors: list[list[float]] = []
-    for embedding in embeddings:
-        values = embedding.get("embedding") if isinstance(embedding, dict) else None
-        if not isinstance(values, list):
-            raise RuntimeError("NVIDIA returned an embedding without values")
-        vectors.append([float(value) for value in values])
-    return vectors
+    def parse_embeddings(result: dict, provider: str) -> list[list[float]]:
+        embeddings = result.get("data")
+        if not isinstance(embeddings, list) or len(embeddings) != len(texts):
+            raise RuntimeError(f"{provider} returned an unexpected number of embeddings")
+        vectors: list[list[float]] = []
+        for embedding in embeddings:
+            values = embedding.get("embedding") if isinstance(embedding, dict) else None
+            if not isinstance(values, list):
+                raise RuntimeError(f"{provider} returned an embedding without values")
+            vectors.append([float(value) for value in values])
+        return vectors
+
+    def post_embeddings(url: str, api_key: str, timeout: float, request_payload: dict) -> dict:
+        request = Request(
+            url,
+            data=json.dumps(request_payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+        with urlopen(request, timeout=timeout) as response:
+            return json.load(response)
+
+    deadline = time.monotonic() + settings.embedding_api_timeout_seconds
+    last_error: Exception | None = None
+    if settings.nvidia_api_key:
+        for attempt in range(3):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                result = post_embeddings(
+                    f"{settings.embedding_api_base_url.rstrip('/')}/embeddings",
+                    settings.nvidia_api_key,
+                    remaining,
+                    payload,
+                )
+                return parse_embeddings(result, "NVIDIA")
+            except HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace")
+                detail = detail.replace(settings.nvidia_api_key, "[REDACTED]")
+                retryable = exc.code == 429 or 500 <= exc.code <= 599 or (
+                    exc.code == 400 and "DEGRADED" in detail.upper()
+                )
+                last_error = RuntimeError(
+                    f"NVIDIA embedding request failed ({exc.code}): {detail}"
+                )
+                if not retryable:
+                    break
+            except (URLError, TimeoutError, urllib.error.ContentTooShortError) as exc:
+                last_error = RuntimeError(f"NVIDIA embedding request failed: {exc}")
+            except (RuntimeError, ValueError) as exc:
+                last_error = exc
+                break
+
+            if attempt < 2:
+                remaining = deadline - time.monotonic()
+                if remaining > 0:
+                    time.sleep(min(0.5 * (2**attempt), remaining))
+    else:
+        last_error = RuntimeError("NVIDIA_API_KEY is missing")
+
+    nvidia_error = last_error or TimeoutError("NVIDIA embedding request timed out")
+    remaining = deadline - time.monotonic()
+    if settings.embedding_fallback_enabled and settings.openrouter_api_key and remaining > 0:
+        try:
+            result = post_embeddings(
+                "https://openrouter.ai/api/v1/embeddings",
+                settings.openrouter_api_key,
+                remaining,
+                {
+                    **payload,
+                    "model": "nvidia/nemotron-3.5-embed-1b:free",
+                },
+            )
+            logger.warning("NVIDIA embeddings unavailable; using configured OpenRouter fallback")
+            return parse_embeddings(result, "OpenRouter")
+        except (HTTPError, URLError, TimeoutError, RuntimeError, ValueError) as exc:
+            fallback_error = str(exc).replace(settings.openrouter_api_key, "[REDACTED]")
+            raise EmbeddingProviderError(
+                f"NVIDIA embeddings failed ({nvidia_error}); OpenRouter fallback failed ({fallback_error})"
+            ) from exc
+
+    raise EmbeddingProviderError(f"NVIDIA embeddings failed: {nvidia_error}") from nvidia_error
 
 
 def _normalize(vector: list[float]) -> list[float]:
@@ -96,7 +157,7 @@ def _normalize(vector: list[float]) -> list[float]:
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
-    """Embed text batches remotely, normalize vectors, and validate their dimension."""
+    """Embed indexed passages remotely, normalize vectors, and validate their dimension."""
     if not texts:
         return []
 
@@ -125,7 +186,7 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
 
 
 def embed_query(text: str) -> list[float]:
-    """Embed a retrieval query using NVIDIA's query mode (ingestion path unchanged)."""
+    """Embed a retrieval query using NVIDIA's query mode."""
     if not text or not text.strip():
         raise ValueError("Query text cannot be empty")
     vectors = _embed_with_nvidia([text], input_type="query")

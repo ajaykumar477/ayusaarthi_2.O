@@ -37,7 +37,8 @@ jobs:
       # NVIDIA-compatible embedding API
       EMBEDDING_PROVIDER: nvidia
       EMBEDDING_API_BASE_URL: https://integrate.api.nvidia.com/v1
-      EMBEDDING_API_MODEL: nvidia/nemotron-3-embed-1b
+      EMBEDDING_API_MODEL: nvidia/nemotron-3.5-embed-1b
+      EMBEDDING_DOCUMENT_INPUT_TYPE: passage
       EMBEDDING_DIMENSION: "2048"
       EMBEDDING_BATCH_SIZE: "4"
 

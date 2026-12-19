@@ -130,7 +130,7 @@ def main() -> int:
         "Starting bulk sync: collection=%s, embedding_model=%s, "
         "embedding_batch_size=%s, root_folder=%s, ignored_folder_ids=%s",
         settings.qdrant_collection_name,
-        settings.embedding_model,
+        settings.embedding_api_model,
         settings.embedding_batch_size,
         settings.google_drive_root_folder_id,
         settings.google_drive_ignored_folder_ids or "(none)",

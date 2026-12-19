@@ -30,10 +30,10 @@ jobs:
       QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
       QDRANT_COLLECTION_NAME: enterprise-it-support-kb-v1
       EMBEDDING_PROVIDER: nvidia
-      EMBEDDING_MODEL: nvidia/nemotron-3-embed-1b
+      EMBEDDING_DOCUMENT_INPUT_TYPE: passage
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
       EMBEDDING_API_BASE_URL: https://integrate.api.nvidia.com/v1
-      EMBEDDING_API_MODEL: nvidia/nemotron-3-embed-1b
+      EMBEDDING_API_MODEL: nvidia/nemotron-3.5-embed-1b
       EMBEDDING_DIMENSION: "2048"
       EMBEDDING_BATCH_SIZE: "4"
       GOOGLE_DRIVE_AUTH_MODE: service_account

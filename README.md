@@ -163,7 +163,7 @@ The system controls **what to do next** based on its current state, instead of b
 |---|---|---|
 | Agent workflow | LangGraph | Stateful routing and conditional decisions |
 | LLM | Groq | Routing, grading, rewriting, answer generation |
-| Embeddings | NVIDIA `nvidia/nemotron-3-embed-1b` | Remote 2048-dimensional embeddings |
+| Embeddings | NVIDIA `nvidia/nemotron-3.5-embed-1b` | Remote 2048-dimensional embeddings |
 | Vector DB | Qdrant Cloud | Private Ayusaarthi knowledge base |
 | Audit and metadata | Neon PostgreSQL | Durable ingestion and chat records |
 | External search | Tavily | Fallback when the company KB is insufficient |
@@ -247,8 +247,11 @@ TAVILY_API_KEY=your_tavily_api_key_here
 # NVIDIA embeddings
 NVIDIA_API_KEY=your_nvidia_api_key_here
 EMBEDDING_API_BASE_URL=https://integrate.api.nvidia.com/v1
-EMBEDDING_API_MODEL=nvidia/nemotron-3-embed-1b
+EMBEDDING_API_MODEL=nvidia/nemotron-3.5-embed-1b
+EMBEDDING_DOCUMENT_INPUT_TYPE=passage
 EMBEDDING_DIMENSION=2048
+EMBEDDING_FALLBACK_ENABLED=false
+OPENROUTER_API_KEY=
 
 # Qdrant Cloud
 QDRANT_URL=https://your-cluster.cloud.qdrant.io:6333
@@ -275,7 +278,10 @@ GOOGLE_SERVICE_ACCOUNT_JSON=your_service_account_json
 | `OPENAI_API_KEY` | API key for the OpenAI-compatible chat provider | `gsk_...` | ✅ Yes |
 | `OPENAI_BASE_URL` | Base URL for the chat provider | `https://api.groq.com/openai/v1` | ✅ Yes |
 | `NVIDIA_API_KEY` | API key for NVIDIA remote embeddings | `nvapi-...` | ✅ Yes |
-| `EMBEDDING_API_MODEL` | NVIDIA embedding model identifier | `nvidia/nemotron-3-embed-1b` | ✅ Yes |
+| `EMBEDDING_API_MODEL` | NVIDIA embedding model identifier | `nvidia/nemotron-3.5-embed-1b` | ✅ Yes |
+| `EMBEDDING_DOCUMENT_INPUT_TYPE` | NVIDIA indexing input type (`passage`; queries always use `query`) | `passage` | Optional |
+| `EMBEDDING_FALLBACK_ENABLED` | Enable OpenRouter fallback using the same Nemotron embedding space | `false` | Optional |
+| `OPENROUTER_API_KEY` | API key used only when the embedding fallback is enabled | — | Optional |
 | `EMBEDDING_DIMENSION` | Vector dimension of the embedding model | `2048` | ✅ Yes |
 | `TAVILY_API_KEY` | API key for Tavily web search | `tvly-...` | ✅ Yes |
 | `ENABLE_WEB_EVIDENCE_GRADING` | Adds an extra LLM quality check before web answers | `false` | Optional |
@@ -450,3 +456,14 @@ The validator reports:
 - Collection vector-dimension mismatches
 
 It **does not** update, delete, or recreate a collection. Review the report for any legacy points before running an explicitly approved migration.
+
+### Troubleshooting embedding requests
+
+- NVIDIA's `nvidia/nemotron-3-embed-1b` model was retired on 2026-11-23. Set `EMBEDDING_API_MODEL=nvidia/nemotron-3.5-embed-1b`; the successor uses the same embedding space and 2048 dimensions, so do not re-embed or modify existing Qdrant vectors solely for this model change.
+- A `400` response containing `DEGRADED` means NVIDIA's hosted function has no healthy instances. The app retries transient errors and returns HTTP 503 with a temporary-unavailability message if retrieval still cannot embed the query. This provider-side outage is not fixed by changing the request. The optional OpenRouter fallback is off by default; enable it only if desired by setting `EMBEDDING_FALLBACK_ENABLED=true` and `OPENROUTER_API_KEY`.
+
+To compare the new model against three existing Qdrant passage vectors without modifying the collection, provide `NVIDIA_API_KEY`, `QDRANT_URL`, and `QDRANT_API_KEY` in the process environment, then run:
+
+```bash
+python scripts/check_embedding_compat.py
+```

@@ -22,7 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from backend.app.core.config import get_settings
 from backend.app.core.db import get_pool
 from backend.app.rag.workflow import ask
-from backend.app.rag.vectorstore import add_documents
+from backend.app.rag.vectorstore import EmbeddingProviderError, add_documents
 from backend.app.services.ingestion import load_file, load_bytes, chunk_documents, SUPPORTED
 from backend.app.services.audit import write_audit
 
@@ -102,6 +102,12 @@ async def chat(request: Request):
         raise
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except EmbeddingProviderError as exc:
+        logger.exception("Chat retrieval embedding failed")
+        raise HTTPException(
+            status_code=503,
+            detail="The retrieval service is temporarily unavailable, please try again in a few minutes",
+        ) from exc
     except Exception as exc:
         logger.exception("Chat request failed")
         detail = (

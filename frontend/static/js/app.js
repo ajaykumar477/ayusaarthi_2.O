@@ -183,7 +183,11 @@ async function askAgent(q){
     fd.append('language',language.value);
     if(attachedFile) fd.append('file',attachedFile);
     const res=await fetch('/api/chat',{method:'POST',body:fd});
-    const data=await res.json(); if(!res.ok) throw new Error(data.detail||'Request failed');
+    const data=await res.json();
+    if(!res.ok){
+      const message=data.detail||'Request failed';
+      throw new Error(res.status===503?`Service temporarily unavailable: ${message}`:message);
+    }
     waiting.remove();
     const answerMessage=addMessage('assistant',data.answer,data.source_used,data.citations||[]);
     addFollowUps(answerMessage,q);
