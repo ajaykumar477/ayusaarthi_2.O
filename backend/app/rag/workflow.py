@@ -15,6 +15,7 @@ settings = get_settings()
 
 _llm = None
 _web_search = None
+_FALLBACK_CHUNK_REFERENCE = re.compile(r"\bFallback\s+Chunk\s+(\d+)\b", re.IGNORECASE)
 
 def _jurisdiction_for(question: str) -> str:
     lowered = question.lower()
@@ -368,6 +369,93 @@ def _readable_source_name(document) -> str:
     return "Knowledge base document"
 
 
+def _safe_source_component(value, metadata: dict) -> str:
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    value = value.strip()
+    if re.search(r"\b(?:fallback|chunk)\b", value, re.IGNORECASE):
+        return ""
+    if re.fullmatch(r"[\w-]{20,}", value):
+        return ""
+    faq_metadata = any(
+        metadata.get(key)
+        for key in ("faq_id", "faq_number", "faq_title", "faq_question", "is_faq")
+    )
+    if re.fullmatch(r"Q\d+", value, re.IGNORECASE):
+        return f"FAQ {value}" if faq_metadata else ""
+    return value
+
+
+def _source_label(document, source_number: int) -> str:
+    metadata = document.metadata or {}
+    title = _safe_source_component(_readable_source_name(document), metadata)
+    if title == "Knowledge base document":
+        title = ""
+
+    section = ""
+    for key in ("section_label", "section", "article", "clause"):
+        section = _safe_source_component(metadata.get(key), metadata)
+        if section:
+            break
+
+    page = next(
+        (metadata.get(key) for key in ("page", "page_number", "page_num") if metadata.get(key) is not None),
+        None,
+    )
+    page_label = _safe_source_component(f"p. {page}", metadata) if page is not None else ""
+    locators = [value for value in (section, page_label) if value]
+    parts = ([title] if title else []) + locators
+    return ", ".join(parts) if parts else f"Source {source_number}"
+
+
+def _source_labels(documents: list) -> list[str]:
+    return [
+        _source_label(document, source_number)
+        for source_number, document in enumerate(documents, start=1)
+    ]
+
+
+def _format_kb_context(documents: list, labels: list[str] | None = None) -> str:
+    labels = labels if labels is not None else _source_labels(documents)
+    return "\n\n".join(
+        f"[Source: {label}]\n"
+        f"[Domain: {(document.metadata or {}).get('domain') or 'Not specified'}]\n"
+        f"{document.page_content}"
+        for document, label in zip(documents, labels)
+    )
+
+
+def _replace_fallback_chunk_references(answer: str, documents: list, labels: list[str]) -> str:
+    labels_by_order: dict[int, set[str]] = {}
+    for document, label in zip(documents, labels):
+        metadata = document.metadata or {}
+        order = metadata.get("chunk_order", metadata.get("chunk_id"))
+        if isinstance(order, int) and not isinstance(order, bool) and order > 0:
+            labels_by_order.setdefault(order, set()).add(label)
+
+    def replacement(match: re.Match) -> str:
+        order = int(match.group(1))
+        matches = labels_by_order.get(order, set())
+        return next(iter(matches)) if len(matches) == 1 else f"Source {order}"
+
+    return _FALLBACK_CHUNK_REFERENCE.sub(replacement, answer)
+
+
+def _sanitize_citation_labels(citations: list, documents: list, labels: list[str]) -> list:
+    for index, citation in enumerate(citations, start=1):
+        if not isinstance(citation, dict):
+            continue
+        for field in ("title", "section"):
+            value = citation.get(field)
+            if not isinstance(value, str):
+                continue
+            value = _replace_fallback_chunk_references(value, documents, labels)
+            if re.search(r"\b(?:fallback|chunk)\b", value, re.IGNORECASE):
+                value = f"Source {index}"
+            citation[field] = value
+    return citations
+
+
 def _source_url(document) -> str:
     drive_url = document.metadata.get("drive_url")
     if isinstance(drive_url, str) and drive_url.strip():
@@ -382,13 +470,9 @@ def _source_url(document) -> str:
 
 
 def generate_from_kb(state: AgentState):
-    context = "\n\n".join(
-        f"[Document: {_readable_source_name(d)}]\n"
-        f"[Section: {d.metadata.get('section_label') or 'Not specified'}]\n"
-        f"[Domain: {d.metadata.get('domain') or 'Not specified'}]\n"
-        f"{d.page_content}"
-        for d in state["kb_docs"]
-    )
+    documents = state["kb_docs"]
+    labels = _source_labels(documents)
+    context = _format_kb_context(documents, labels)
     answer = llm().invoke(f"""
 You are AYUSaarthi, an authoritative but beginner-friendly multilingual assistant for
 Indian intellectual-property and AYUSH legal/regulatory guidance. You are independent
@@ -467,8 +551,8 @@ REFERENCES
   distinct facts to compare.
 - For a moderate or complex legal/regulatory question, always include an "At a glance"
   Markdown table, then detailed numbered sections.
-- Cite the full document or Act name and the exact section/rule/clause only when present
-  in the evidence. Never cite an internal ID or a chunk label as a legal provision.
+- Cite each source using exactly its [Source: ...] label from the supplied evidence.
+  Never cite an internal ID or a chunk label as a legal provision.
 - When the evidence does not state a provision number, cite the readable document name
   without inventing one.
 - Put citations in a "Source" column of the table rows they support.
@@ -484,11 +568,11 @@ Question: {state['question']}
 
 Private knowledge-base evidence:
 {context}
-""").content
+    """).content
+    answer = _replace_fallback_chunk_references(answer, documents, labels)
     citations = []
     seen = set()
-    for d in state["kb_docs"]:
-        source_name = _readable_source_name(d)
+    for d, source_name in zip(documents, labels):
         source_key = (source_name, d.metadata.get("chunk_order"), d.metadata.get("section_label"))
         if source_key in seen:
             continue
@@ -497,7 +581,7 @@ Private knowledge-base evidence:
             "title": source_name,
             "url": _source_url(d),
             "type": "private_kb",
-            "section": d.metadata.get("section_label") or "",
+            "section": "",
             "domain": d.metadata.get("domain") or "",
         })
     return {
@@ -645,4 +729,14 @@ def ask(question: str, language: str = "English", attached_docs=None):
         "llm_calls": 0,
         "source_refinement_calls": 0,
     }
-    return agent_graph.invoke(initial)
+    result = agent_graph.invoke(initial)
+    documents = result.get("kb_docs", [])
+    labels = _source_labels(documents)
+    if isinstance(result.get("answer"), str):
+        result["answer"] = _replace_fallback_chunk_references(
+            result["answer"], documents, labels
+        )
+    result["citations"] = _sanitize_citation_labels(
+        result.get("citations", []), documents, labels
+    )
+    return result
