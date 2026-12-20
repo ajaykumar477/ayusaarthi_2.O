@@ -1,6 +1,7 @@
 """Central application settings loaded from environment variables / repository .env."""
 from functools import lru_cache
 from pathlib import Path
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[3]
@@ -29,15 +30,20 @@ class Settings(BaseSettings):
     qdrant_api_key: str = ""
     qdrant_collection_name: str = "enterprise-it-support-kb-v1"
 
-    # --- NVIDIA embedding API ---
-    embedding_provider: str = "nvidia"
+    # --- Remote embedding APIs ---
+    embedding_provider: str = "openrouter"
+    embedding_fallback_provider: str = ""
     nvidia_api_key: str = ""
     embedding_api_base_url: str = "https://integrate.api.nvidia.com/v1"
     embedding_api_model: str = "nvidia/nemotron-3.5-embed-1b"
     embedding_api_timeout_seconds: float = 90.0
     embedding_document_input_type: str = "passage"
-    embedding_fallback_enabled: bool = False
     openrouter_api_key: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_embedding_model: str = "nvidia/nemotron-3.5-embed-1b"
+    openrouter_send_input_type: bool = True
+    openrouter_site_url: str = ""
+    openrouter_app_name: str = ""
     embedding_dimension: int = 2048
     embedding_batch_size: int = 4
 
@@ -91,6 +97,51 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
     )
+
+    @field_validator("embedding_provider")
+    @classmethod
+    def validate_embedding_provider(cls, value: str) -> str:
+        value = value.strip().lower()
+        if value not in {"openrouter", "nvidia"}:
+            raise ValueError("EMBEDDING_PROVIDER must be 'openrouter' or 'nvidia'")
+        return value
+
+    @field_validator("embedding_fallback_provider")
+    @classmethod
+    def validate_embedding_fallback_provider(cls, value: str) -> str:
+        value = value.strip().lower()
+        if value not in {"", "openrouter", "nvidia"}:
+            raise ValueError(
+                "EMBEDDING_FALLBACK_PROVIDER must be empty, 'openrouter', or 'nvidia'"
+            )
+        return value
+
+    @field_validator("openrouter_embedding_model")
+    @classmethod
+    def reject_openrouter_free_model(cls, value: str) -> str:
+        value = value.strip()
+        if value.lower().endswith(":free"):
+            raise ValueError(
+                "OPENROUTER_EMBEDDING_MODEL must not end in ':free'; the free "
+                "variant is NVIDIA-hosted and may be unreliable."
+            )
+        if value != "nvidia/nemotron-3.5-embed-1b":
+            raise ValueError(
+                "OPENROUTER_EMBEDDING_MODEL must remain "
+                "'nvidia/nemotron-3.5-embed-1b' to preserve the Qdrant vector space."
+            )
+        return value
+
+    @field_validator("embedding_api_model")
+    @classmethod
+    def preserve_nvidia_embedding_model(cls, value: str) -> str:
+        value = value.strip()
+        if value != "nvidia/nemotron-3.5-embed-1b":
+            raise ValueError(
+                "EMBEDDING_API_MODEL must remain 'nvidia/nemotron-3.5-embed-1b' "
+                "to preserve the Qdrant vector space."
+            )
+        return value
 
 
 @lru_cache

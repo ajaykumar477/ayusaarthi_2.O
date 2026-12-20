@@ -1,16 +1,19 @@
-"""Compare existing Qdrant passage vectors with NVIDIA Nemotron-3.5 embeddings."""
-import json
+"""Compare existing Qdrant passage vectors with the configured embedding provider."""
+import argparse
 import math
 import os
 import sys
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
+from langchain_core.documents import Document
 from qdrant_client import QdrantClient
 
+from backend.app.core.config import get_settings
+from backend.app.rag.vectorstore import EmbeddingProviderError, embed_documents
+from backend.app.services.ingestion import build_qdrant_payload
 
-MODEL = "nvidia/nemotron-3.5-embed-1b"
+
 DEFAULT_COLLECTION = "enterprise-it-support-kb-nemotron-embed-1b-v1"
+_TEXT_SENTINEL = "__ayusaarthi_embedding_compat_text__"
 
 
 def _stored_vector(vectors) -> list[float]:
@@ -26,28 +29,16 @@ def _stored_vector(vectors) -> list[float]:
     return [float(value) for value in vectors]
 
 
-def _embed_passage(text: str, api_key: str, base_url: str, timeout: float) -> list[float]:
-    request = Request(
-        f"{base_url.rstrip('/')}/embeddings",
-        data=json.dumps({
-            "input": [text],
-            "model": MODEL,
-            "input_type": "passage",
-            "truncate": "END",
-            "encoding_format": "float",
-        }).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-        },
-        method="POST",
+def _payload_text_field() -> str:
+    payload = build_qdrant_payload(
+        Document(page_content=_TEXT_SENTINEL),
+        document_id="compat-check",
+        chunk_order=0,
     )
-    with urlopen(request, timeout=timeout) as response:
-        result = json.load(response)
-    values = result["data"][0]["embedding"]
-    if not isinstance(values, list) or not values:
-        raise ValueError("NVIDIA returned an empty embedding.")
-    return [float(value) for value in values]
+    fields = [key for key, value in payload.items() if value == _TEXT_SENTINEL]
+    if len(fields) != 1:
+        raise RuntimeError("Could not identify the text field from the ingestion payload builder.")
+    return fields[0]
 
 
 def _cosine_similarity(left: list[float], right: list[float]) -> float:
@@ -61,29 +52,41 @@ def _cosine_similarity(left: list[float], right: list[float]) -> float:
 
 
 def main() -> int:
-    required = ("NVIDIA_API_KEY", "QDRANT_URL", "QDRANT_API_KEY")
-    missing = [name for name in required if not os.environ.get(name)]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--provider", choices=("openrouter", "nvidia"))
+    args = parser.parse_args()
+
+    settings = get_settings()
+    provider = args.provider or settings.embedding_provider
+    key_name = "OPENROUTER_API_KEY" if provider == "openrouter" else "NVIDIA_API_KEY"
+    key = settings.openrouter_api_key if provider == "openrouter" else settings.nvidia_api_key
+    missing = [name for name, value in (
+        (key_name, key),
+        ("QDRANT_URL", settings.qdrant_url),
+        ("QDRANT_API_KEY", settings.qdrant_api_key),
+    ) if not value.strip()]
     if missing:
         print(f"Missing environment variable(s): {', '.join(missing)}", file=sys.stderr)
         return 2
 
-    timeout = float(os.environ.get("EMBEDDING_API_TIMEOUT_SECONDS", "90"))
-    collection = os.environ.get("QDRANT_COLLECTION_NAME", DEFAULT_COLLECTION)
-    client = QdrantClient(
-        url=os.environ["QDRANT_URL"],
-        api_key=os.environ["QDRANT_API_KEY"],
-        timeout=timeout,
+    timeout = settings.embedding_api_timeout_seconds
+    collection = (
+        os.environ.get("QDRANT_COLLECTION_NAME")
+        or settings.qdrant_collection_name
+        or DEFAULT_COLLECTION
     )
-    base_url = os.environ.get(
-        "EMBEDDING_API_BASE_URL",
-        "https://integrate.api.nvidia.com/v1",
+    client = QdrantClient(
+        url=settings.qdrant_url.strip(),
+        api_key=settings.qdrant_api_key.strip(),
+        timeout=timeout,
     )
 
     try:
+        text_field = _payload_text_field()
         points, _ = client.scroll(
             collection_name=collection,
             limit=3,
-            with_payload=["chunk_text"],
+            with_payload=[text_field],
             with_vectors=True,
         )
         if len(points) < 3:
@@ -92,28 +95,26 @@ def main() -> int:
         passed = True
         for index, point in enumerate(points, start=1):
             payload = point.payload or {}
-            chunk_text = payload.get("chunk_text")
-            if not isinstance(chunk_text, str) or not chunk_text.strip():
-                raise ValueError(f"Point {point.id} has no non-empty chunk_text.")
+            text = payload.get(text_field)
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError(f"Point {point.id} has no non-empty text in payload field {text_field!r}.")
             stored = _stored_vector(point.vector)
-            current = _embed_passage(chunk_text, os.environ["NVIDIA_API_KEY"], base_url, timeout)
+            current = embed_documents([text], provider=provider)[0]
             similarity = _cosine_similarity(stored, current)
             point_passed = similarity >= 0.95
             passed = passed and point_passed
-            print(f"Point {index} ({point.id}): cosine similarity={similarity:.6f} "
-                  f"{'PASS' if point_passed else 'FAIL'}")
+            print(
+                f"Point {index} ({point.id}): cosine similarity={similarity:.6f} "
+                f"{'PASS' if point_passed else 'FAIL'}"
+            )
 
-        print("PASS: all sampled similarities are at least 0.95." if passed
-              else "FAIL: one or more sampled similarities are below 0.95.")
+        print(
+            "PASS: all sampled similarities are at least 0.95."
+            if passed
+            else "FAIL: one or more sampled similarities are below 0.95."
+        )
         return 0 if passed else 1
-    except HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
-        if exc.code == 400 and "DEGRADED" in detail.upper():
-            print("NVIDIA embedding endpoint is DEGRADED; compatibility check could not run.", file=sys.stderr)
-        else:
-            print(f"NVIDIA embedding request failed ({exc.code}): {detail}", file=sys.stderr)
-        return 1
-    except (URLError, TimeoutError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+    except (EmbeddingProviderError, OSError, TypeError, ValueError, RuntimeError) as exc:
         print(f"Embedding compatibility check could not complete: {exc}", file=sys.stderr)
         return 1
     finally:

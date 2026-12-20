@@ -1,4 +1,4 @@
-"""Preflight check for Neon, Qdrant Cloud, and NVIDIA embeddings.
+"""Preflight check for Neon, Qdrant Cloud, and remote embeddings.
 
 Run from the repository root after configuring the environment variables:
     python -m backend.check_connections
@@ -13,7 +13,12 @@ import logging
 
 from backend.app.core.config import get_settings
 from backend.app.core.db import close_pool, get_pool
-from backend.app.rag.vectorstore import embed_texts, ensure_collection, get_qdrant_client
+from backend.app.rag.vectorstore import (
+    embed_documents,
+    ensure_collection,
+    get_embedding_model_name,
+    get_qdrant_client,
+)
 from backend.app.services.audit import init_db
 from backend.app.services.ingestion_registry import init_ingestion_db
 
@@ -46,12 +51,12 @@ def main() -> int:
             "vector_dimension": settings.embedding_dimension,
         }
 
-        vectors = embed_texts(["Connection preflight for NVIDIA embeddings."])
+        vectors = embed_documents(["Connection preflight for remote embeddings."])
         if len(vectors) != 1 or len(vectors[0]) != settings.embedding_dimension:
             raise RuntimeError("Remote embedding returned an unexpected vector shape")
         checks["remote_embeddings"] = {
             "status": "ok",
-            "model": settings.embedding_api_model,
+            "model": get_embedding_model_name(),
             "dimension": len(vectors[0]),
         }
         result["status"] = "ok"

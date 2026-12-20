@@ -29,11 +29,17 @@ jobs:
       QDRANT_URL: ${{ secrets.QDRANT_URL }}
       QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
       QDRANT_COLLECTION_NAME: enterprise-it-support-kb-v1
-      EMBEDDING_PROVIDER: nvidia
+      EMBEDDING_PROVIDER: openrouter
+      EMBEDDING_FALLBACK_PROVIDER: ""
       EMBEDDING_DOCUMENT_INPUT_TYPE: passage
+      EMBEDDING_API_TIMEOUT_SECONDS: "90"
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
       EMBEDDING_API_BASE_URL: https://integrate.api.nvidia.com/v1
       EMBEDDING_API_MODEL: nvidia/nemotron-3.5-embed-1b
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OPENROUTER_BASE_URL: https://openrouter.ai/api/v1
+      OPENROUTER_EMBEDDING_MODEL: nvidia/nemotron-3.5-embed-1b
+      OPENROUTER_SEND_INPUT_TYPE: "true"
       EMBEDDING_DIMENSION: "2048"
       EMBEDDING_BATCH_SIZE: "4"
       GOOGLE_DRIVE_AUTH_MODE: service_account
@@ -62,7 +68,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in DATABASE_URL QDRANT_URL QDRANT_API_KEY NVIDIA_API_KEY GOOGLE_SERVICE_ACCOUNT_JSON; do
+          for name in DATABASE_URL QDRANT_URL QDRANT_API_KEY OPENROUTER_API_KEY GOOGLE_SERVICE_ACCOUNT_JSON; do
             if [[ -z "${!name}" ]]; then
               echo "Required GitHub secret is missing: ${name}" >&2
               exit 1

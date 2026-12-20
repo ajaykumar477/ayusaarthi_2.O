@@ -1,4 +1,4 @@
-"""Qdrant vector store with NVIDIA embeddings."""
+"""Qdrant vector store with compatible remote embedding providers."""
 import logging
 import json
 import math
@@ -26,6 +26,221 @@ class EmbeddingProviderError(RuntimeError):
     """Raised when the primary and optional fallback embedding providers fail."""
 
 
+def _provider_config(provider: str) -> tuple[str, str, dict[str, str]]:
+    if provider == "openrouter":
+        if not settings.openrouter_api_key.strip():
+            raise EmbeddingProviderError("OPENROUTER_API_KEY is missing")
+        headers = {}
+        if settings.openrouter_site_url.strip():
+            headers["HTTP-Referer"] = settings.openrouter_site_url.strip()
+        if settings.openrouter_app_name.strip():
+            headers["X-Title"] = settings.openrouter_app_name.strip()
+        return (
+            f"{settings.openrouter_base_url.rstrip('/')}/embeddings",
+            settings.openrouter_api_key.strip(),
+            headers,
+        )
+    if provider == "nvidia":
+        if not settings.nvidia_api_key.strip():
+            raise EmbeddingProviderError("NVIDIA_API_KEY is missing")
+        return (
+            f"{settings.embedding_api_base_url.rstrip('/')}/embeddings",
+            settings.nvidia_api_key.strip(),
+            {},
+        )
+    raise ValueError(f"Unknown embedding provider: {provider}")
+
+
+def _provider_model(provider: str) -> str:
+    model = (
+        settings.openrouter_embedding_model
+        if provider == "openrouter"
+        else settings.embedding_api_model
+    ).strip()
+    if not model or any(character.isspace() for character in model):
+        variable = (
+            "OPENROUTER_EMBEDDING_MODEL"
+            if provider == "openrouter"
+            else "EMBEDDING_API_MODEL"
+        )
+        raise RuntimeError(f"{variable} must be a model ID, not a display name.")
+    if model != "nvidia/nemotron-3.5-embed-1b":
+        if provider == "openrouter" and model.lower().endswith(":free"):
+            raise RuntimeError(
+                "OPENROUTER_EMBEDDING_MODEL must not end in ':free'; the free "
+                "variant is NVIDIA-hosted and may be unreliable."
+            )
+        variable = (
+            "OPENROUTER_EMBEDDING_MODEL"
+            if provider == "openrouter"
+            else "EMBEDDING_API_MODEL"
+        )
+        raise RuntimeError(
+            f"{variable} must remain 'nvidia/nemotron-3.5-embed-1b' "
+            "to preserve the Qdrant vector space."
+        )
+    return model
+
+
+def _parse_embeddings(result: object, provider: str, expected_count: int) -> list[list[float]]:
+    data = result.get("data") if isinstance(result, dict) else None
+    if not isinstance(data, list) or len(data) != expected_count:
+        raise RuntimeError(f"{provider} returned malformed or incomplete embedding data")
+
+    indexed_vectors: list[tuple[int, list[float]]] = []
+    seen_indexes: set[int] = set()
+    for item in data:
+        if not isinstance(item, dict):
+            raise RuntimeError(f"{provider} returned malformed embedding data")
+        index = item.get("index")
+        values = item.get("embedding")
+        if (
+            not isinstance(index, int)
+            or isinstance(index, bool)
+            or index < 0
+            or index >= expected_count
+            or index in seen_indexes
+            or not isinstance(values, list)
+            or not values
+            or any(not isinstance(value, (int, float)) or isinstance(value, bool) for value in values)
+        ):
+            raise RuntimeError(f"{provider} returned malformed embedding data")
+        vector = [float(value) for value in values]
+        if len(vector) != settings.embedding_dimension:
+            raise RuntimeError(
+                f"{provider} returned dimension {len(vector)}, expected "
+                f"{settings.embedding_dimension}; do not change the Qdrant collection."
+            )
+        if any(not math.isfinite(value) for value in vector):
+            raise RuntimeError(f"{provider} returned a non-finite embedding value")
+        seen_indexes.add(index)
+        indexed_vectors.append((index, vector))
+
+    if len(seen_indexes) != expected_count:
+        raise RuntimeError(f"{provider} returned malformed embedding indexes")
+    return [vector for _index, vector in sorted(indexed_vectors)]
+
+
+def _post_embeddings(
+    provider: str,
+    texts: list[str],
+    input_type: str,
+    timeout: float,
+) -> list[list[float]]:
+    url, api_key, optional_headers = _provider_config(provider)
+    if input_type not in {"query", "passage"}:
+        raise ValueError("input_type must be 'query' or 'passage'")
+
+    payload = {
+        "input": texts,
+        "model": _provider_model(provider),
+        "encoding_format": "float",
+    }
+    if provider == "nvidia":
+        payload.update({"input_type": input_type, "truncate": "END"})
+    elif settings.openrouter_send_input_type:
+        # NVIDIA's model contract uses query/passage; see its NIM API reference.
+        payload["input_type"] = input_type
+
+    request = Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+            **optional_headers,
+        },
+        method="POST",
+    )
+    with urlopen(request, timeout=timeout) as response:
+        return _parse_embeddings(json.load(response), provider, len(texts))
+
+
+def _redact_provider_keys(message: str) -> str:
+    for key in (settings.nvidia_api_key, settings.openrouter_api_key):
+        if key:
+            message = message.replace(key, "[REDACTED]")
+    return message
+
+
+def _request_with_retries(provider: str, texts: list[str], input_type: str) -> list[list[float]]:
+    try:
+        _url, _api_key, _headers = _provider_config(provider)
+    except EmbeddingProviderError:
+        raise
+
+    deadline = time.monotonic() + settings.embedding_api_timeout_seconds
+    last_error: Exception | None = None
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            return _post_embeddings(provider, texts, input_type, remaining)
+        except HTTPError as exc:
+            detail = _redact_provider_keys(exc.read().decode("utf-8", errors="replace"))
+            if provider == "openrouter" and exc.code == 400 and "input_type" in detail.lower():
+                logger.warning(
+                    "OpenRouter rejected input_type; set OPENROUTER_SEND_INPUT_TYPE=false."
+                )
+            retryable = exc.code == 429 or 500 <= exc.code <= 599 or (
+                exc.code == 400 and "DEGRADED" in detail.upper()
+            )
+            last_error = RuntimeError(f"{provider} embedding request failed ({exc.code}): {detail}")
+            if not retryable:
+                break
+        except (URLError, TimeoutError, urllib.error.ContentTooShortError) as exc:
+            last_error = RuntimeError(
+                f"{provider} embedding request failed: "
+                f"{_redact_provider_keys(str(exc))}"
+            )
+        except (RuntimeError, ValueError, json.JSONDecodeError) as exc:
+            last_error = RuntimeError(_redact_provider_keys(str(exc)))
+            break
+
+        if attempt < 2:
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(0.5 * (2**attempt), remaining))
+
+    raise EmbeddingProviderError(
+        f"{provider} embeddings failed: "
+        f"{_redact_provider_keys(str(last_error or TimeoutError('request timed out')))}"
+    ) from last_error
+
+
+def _embed_with_provider(
+    texts: list[str], input_type: str, provider: str | None = None
+) -> list[list[float]]:
+    primary = (provider or settings.embedding_provider).strip().lower()
+    fallback = (
+        settings.embedding_fallback_provider.strip().lower()
+        if provider is None
+        else ""
+    )
+    try:
+        vectors = _request_with_retries(primary, texts, input_type)
+        logger.info("Embedding provider served request: %s", primary)
+        return vectors
+    except EmbeddingProviderError as primary_error:
+        if not fallback or fallback == primary:
+            raise
+        try:
+            vectors = _request_with_retries(fallback, texts, input_type)
+            logger.info("Embedding provider served request: %s", fallback)
+            return vectors
+        except EmbeddingProviderError as fallback_error:
+            raise EmbeddingProviderError(
+                f"{primary} embeddings failed ({primary_error}); "
+                f"{fallback} fallback failed ({fallback_error})"
+            ) from fallback_error
+
+
+def get_embedding_model_name(provider: str | None = None) -> str:
+    """Return the effective model ID without exposing provider credentials."""
+    return _provider_model((provider or settings.embedding_provider).strip().lower())
+
+
 def _qdrant_url() -> str:
     """Return the Qdrant endpoint without whitespace copied from a secret store."""
     url = settings.qdrant_url.strip()
@@ -39,116 +254,6 @@ def _qdrant_api_key() -> str | None:
     return key or None
 
 
-def _embed_with_nvidia(
-    texts: list[str], *, input_type: str | None = None
-) -> list[list[float]]:
-    """Request embeddings using query mode for retrieval and passage mode for indexing."""
-    input_type = input_type or settings.embedding_document_input_type
-    if input_type not in {"query", "passage"}:
-        raise ValueError("input_type must be 'query' or 'passage'")
-
-    model = settings.embedding_api_model.strip()
-    if not model or any(character.isspace() for character in model):
-        raise RuntimeError(
-            "EMBEDDING_API_MODEL must be an NVIDIA model ID such as "
-            "'nvidia/nemotron-3.5-embed-1b', not a display name."
-        )
-    payload = {
-        "input": texts,
-        "model": model,
-        "input_type": input_type,
-        "encoding_format": "float",
-        "truncate": "END",
-    }
-
-    def parse_embeddings(result: dict, provider: str) -> list[list[float]]:
-        embeddings = result.get("data")
-        if not isinstance(embeddings, list) or len(embeddings) != len(texts):
-            raise RuntimeError(f"{provider} returned an unexpected number of embeddings")
-        vectors: list[list[float]] = []
-        for embedding in embeddings:
-            values = embedding.get("embedding") if isinstance(embedding, dict) else None
-            if not isinstance(values, list):
-                raise RuntimeError(f"{provider} returned an embedding without values")
-            vectors.append([float(value) for value in values])
-        return vectors
-
-    def post_embeddings(url: str, api_key: str, timeout: float, request_payload: dict) -> dict:
-        request = Request(
-            url,
-            data=json.dumps(request_payload).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            },
-            method="POST",
-        )
-        with urlopen(request, timeout=timeout) as response:
-            return json.load(response)
-
-    deadline = time.monotonic() + settings.embedding_api_timeout_seconds
-    last_error: Exception | None = None
-    if settings.nvidia_api_key:
-        for attempt in range(3):
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            try:
-                result = post_embeddings(
-                    f"{settings.embedding_api_base_url.rstrip('/')}/embeddings",
-                    settings.nvidia_api_key,
-                    remaining,
-                    payload,
-                )
-                return parse_embeddings(result, "NVIDIA")
-            except HTTPError as exc:
-                detail = exc.read().decode("utf-8", errors="replace")
-                detail = detail.replace(settings.nvidia_api_key, "[REDACTED]")
-                retryable = exc.code == 429 or 500 <= exc.code <= 599 or (
-                    exc.code == 400 and "DEGRADED" in detail.upper()
-                )
-                last_error = RuntimeError(
-                    f"NVIDIA embedding request failed ({exc.code}): {detail}"
-                )
-                if not retryable:
-                    break
-            except (URLError, TimeoutError, urllib.error.ContentTooShortError) as exc:
-                last_error = RuntimeError(f"NVIDIA embedding request failed: {exc}")
-            except (RuntimeError, ValueError) as exc:
-                last_error = exc
-                break
-
-            if attempt < 2:
-                remaining = deadline - time.monotonic()
-                if remaining > 0:
-                    time.sleep(min(0.5 * (2**attempt), remaining))
-    else:
-        last_error = RuntimeError("NVIDIA_API_KEY is missing")
-
-    nvidia_error = last_error or TimeoutError("NVIDIA embedding request timed out")
-    remaining = deadline - time.monotonic()
-    if settings.embedding_fallback_enabled and settings.openrouter_api_key and remaining > 0:
-        try:
-            result = post_embeddings(
-                "https://openrouter.ai/api/v1/embeddings",
-                settings.openrouter_api_key,
-                remaining,
-                {
-                    **payload,
-                    "model": "nvidia/nemotron-3.5-embed-1b:free",
-                },
-            )
-            logger.warning("NVIDIA embeddings unavailable; using configured OpenRouter fallback")
-            return parse_embeddings(result, "OpenRouter")
-        except (HTTPError, URLError, TimeoutError, RuntimeError, ValueError) as exc:
-            fallback_error = str(exc).replace(settings.openrouter_api_key, "[REDACTED]")
-            raise EmbeddingProviderError(
-                f"NVIDIA embeddings failed ({nvidia_error}); OpenRouter fallback failed ({fallback_error})"
-            ) from exc
-
-    raise EmbeddingProviderError(f"NVIDIA embeddings failed: {nvidia_error}") from nvidia_error
-
-
 def _normalize(vector: list[float]) -> list[float]:
     norm = math.sqrt(sum(value * value for value in vector))
     if not norm:
@@ -156,8 +261,10 @@ def _normalize(vector: list[float]) -> list[float]:
     return [float(value / norm) for value in vector]
 
 
-def embed_texts(texts: list[str]) -> list[list[float]]:
-    """Embed indexed passages remotely, normalize vectors, and validate their dimension."""
+def embed_documents(
+    texts: list[str], *, provider: str | None = None
+) -> list[list[float]]:
+    """Embed indexed passages in batches and normalize vectors for Qdrant."""
     if not texts:
         return []
 
@@ -167,12 +274,9 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
 
     for batch_number, start in enumerate(range(0, len(texts), batch_size), start=1):
         batch = texts[start : start + batch_size]
-        for vector in _embed_with_nvidia(batch):
-            if len(vector) != settings.embedding_dimension:
-                raise RuntimeError(
-                    f"NVIDIA returned dimension {len(vector)}, expected "
-                    f"{settings.embedding_dimension}. Check EMBEDDING_API_MODEL and the Qdrant collection."
-                )
+        for vector in _embed_with_provider(
+            batch, settings.embedding_document_input_type, provider
+        ):
             all_embeddings.append(_normalize(vector))
         logger.info(
             "Embedded remote batch %d/%d (%d/%d texts)",
@@ -185,26 +289,19 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
     return all_embeddings
 
 
-def embed_query(text: str) -> list[float]:
-    """Embed a retrieval query using NVIDIA's query mode."""
+def embed_texts(texts: list[str]) -> list[list[float]]:
+    """Backward-compatible alias for document embedding."""
+    return embed_documents(texts)
+
+
+def embed_query(text: str, *, provider: str | None = None) -> list[float]:
+    """Embed a retrieval query using the selected provider's query mode."""
     if not text or not text.strip():
         raise ValueError("Query text cannot be empty")
-    vectors = _embed_with_nvidia([text], input_type="query")
+    vectors = _embed_with_provider([text], "query", provider)
     if len(vectors) != 1:
-        raise RuntimeError("NVIDIA returned an unexpected number of query embeddings")
-    vector = vectors[0]
-    if len(vector) != settings.embedding_dimension:
-        raise RuntimeError(
-            f"NVIDIA returned query dimension {len(vector)}, expected "
-            f"{settings.embedding_dimension}. Check EMBEDDING_API_MODEL and the Qdrant collection."
-        )
-    vector = _normalize(vector)
-    logger.info(
-        "RAG_QUERY_EMBEDDING model=%s input_type=query dimension=%d",
-        settings.embedding_api_model,
-        len(vector),
-    )
-    return vector
+        raise RuntimeError("Embedding provider returned an unexpected number of query embeddings")
+    return _normalize(vectors[0])
 
 
 _RETRIEVAL_STOP_WORDS = {
@@ -442,7 +539,7 @@ def add_documents(chunks: list[Document]) -> list[str]:
     ensure_collection()
     client = get_qdrant_client()
     collection = settings.qdrant_collection_name
-    vectors = embed_texts([chunk.page_content for chunk in chunks])
+    vectors = embed_documents([chunk.page_content for chunk in chunks])
     points = []
     point_ids = []
     for order, (chunk, vector) in enumerate(zip(chunks, vectors), start=1):
