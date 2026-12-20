@@ -39,4 +39,4 @@ The supplied diagnostic build defaults `ENABLE_WEB_FALLBACK=false`, so a weak pr
 
 ## Note on NVIDIA input modes
 
-NVIDIA Nemotron-3-Embed-1B requires `input_type="passage"` for indexing and `input_type="query"` for retrieval. This patch leaves ingestion untouched and does not change the vectors already in Qdrant. If dense candidates remain poor, verify the mode used when the current collection was originally indexed before deciding whether any reindexing is necessary.
+NVIDIA Nemotron-3.5-Embed-1B requires `input_type="passage"` for indexing and `input_type="query"` for retrieval. This patch does not change the vectors already in Qdrant. If dense candidates remain poor, verify the mode used when the current collection was originally indexed before deciding whether any reindexing is necessary.

@@ -27,12 +27,15 @@ The default provider configuration uses NVIDIA's OpenAI-compatible embeddings AP
 - `EMBEDDING_PROVIDER=nvidia`
 - `NVIDIA_API_KEY=<NVIDIA API key>`
 - `EMBEDDING_API_BASE_URL=https://integrate.api.nvidia.com/v1`
-- `EMBEDDING_API_MODEL=nvidia/nemotron-3-embed-1b`
+- `EMBEDDING_API_MODEL=nvidia/nemotron-3.5-embed-1b`
+- `EMBEDDING_DOCUMENT_INPUT_TYPE=passage` (indexing; retrieval uses `query`)
 - `EMBEDDING_DIMENSION=2048`
 
 The embedding API key is separate from `OPENAI_API_KEY`, which is used for answer generation.
 
-The API validates that each returned embedding has the configured dimension and L2-normalizes vectors before writing them to Qdrant.
+Set `EMBEDDING_DOCUMENT_INPUT_TYPE=passage` for ingestion; retrieval requests always use `query`. Requests include `truncate=END` and `encoding_format=float`, and do not request a custom dimension. The API validates that each returned embedding has the configured dimension and L2-normalizes vectors before writing them to Qdrant.
+
+The retired `nvidia/nemotron-3-embed-1b` model returns HTTP 410; select `nvidia/nemotron-3.5-embed-1b` instead. NVIDIA HTTP 400 responses containing `DEGRADED` indicate that its hosted function has no healthy instances. The app retries these transient failures and responds with HTTP 503 if retrieval still cannot embed a query. Do not re-ingest or alter existing Qdrant vectors for this compatible successor. An optional OpenRouter fallback can be enabled with `EMBEDDING_FALLBACK_ENABLED=true` and `OPENROUTER_API_KEY`; it is disabled by default.
 
 ## 3. Configure Qdrant Cloud
 

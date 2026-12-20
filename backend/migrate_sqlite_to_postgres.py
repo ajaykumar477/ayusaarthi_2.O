@@ -74,7 +74,7 @@ def main() -> int:
                 status=STATUS_PENDING,
                 expected_chunk_count=0,
                 indexed_chunk_count=0,
-                embedding_model=current_record.get("embedding_model", "nvidia/nemotron-3-embed-1b"),
+                embedding_model=current_record.get("embedding_model", "nvidia/nemotron-3.5-embed-1b"),
                 web_view_link=current_record.get("web_view_link", ""),
                 last_error="Scheduled for reindexing in the new Qdrant collection",
             )
@@ -99,7 +99,7 @@ def main() -> int:
             status=STATUS_PENDING,
             expected_chunk_count=0,
             indexed_chunk_count=0,
-            embedding_model=str(row.get("embedding_model") or "nvidia/nemotron-3-embed-1b"),
+            embedding_model=str(row.get("embedding_model") or "nvidia/nemotron-3.5-embed-1b"),
             web_view_link=str(row.get("web_view_link") or ""),
             last_error="Scheduled for reindexing in the new Qdrant collection",
         )

@@ -4,7 +4,7 @@ This patch responds to a diagnostic run where the AYUSH advertising question ret
 
 ## Files included
 
-- `backend/app/rag/vectorstore.py`: keeps NVIDIA Nemotron query embeddings in `input_type="query"`; retrieves a wider dense candidate pool (minimum 32 or 4× requested `top_k`), applies lightweight query-term/topic reranking to the retrieved candidates, removes exact duplicate chunk text within the result set, and logs reranking scores when debug mode is enabled.
+- `backend/app/rag/vectorstore.py`: keeps NVIDIA Nemotron-3.5 query embeddings in `input_type="query"`; retrieves a wider dense candidate pool (minimum 32 or 4× requested `top_k`), applies lightweight query-term/topic reranking to the retrieved candidates, removes exact duplicate chunk text within the result set, and logs reranking scores when debug mode is enabled.
 - `backend/app/rag/workflow.py`: tightens deterministic evidence grading so a topic-specific question such as advertising must have that topic explicitly represented in the retrieved text plus additional question/legal-detail overlap. A broad AYUSH/pharmacopoeia label by itself is not sufficient.
 - `backend/app/core/config.py`: defines `rag_candidate_k` and keeps the existing opt-in retrieval diagnostic settings.
 
@@ -32,6 +32,6 @@ If no retrieved chunks contain advertising-related provisions, the strict grader
 
 ## NVIDIA input mode caveat
 
-The query path uses `input_type="query"`. The pre-existing ingestion code omits `input_type`; NVIDIA's Nemotron documentation recommends `passage` during indexing and `query` during retrieval. This patch deliberately leaves ingestion unchanged per the project requirement. If reranking/relevance grading still cannot surface the right document, verify how the existing vectors were embedded before considering any reindexing.
+The query path uses `input_type="query"` and ingestion uses configurable `EMBEDDING_DOCUMENT_INPUT_TYPE=passage`. This patch does not change the existing stored vectors or collection. If reranking/relevance grading still cannot surface the right document, verify how the existing vectors were embedded before considering any reindexing.
 
 Debug mode logs part of the user's question and retrieved excerpts. Use only in a trusted local test environment and disable it afterward with `RAG_RETRIEVAL_DEBUG=false`.

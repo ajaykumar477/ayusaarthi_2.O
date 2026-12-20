@@ -31,11 +31,13 @@ class Settings(BaseSettings):
 
     # --- NVIDIA embedding API ---
     embedding_provider: str = "nvidia"
-    embedding_model: str = "nvidia/nemotron-3-embed-1b"
     nvidia_api_key: str = ""
     embedding_api_base_url: str = "https://integrate.api.nvidia.com/v1"
-    embedding_api_model: str = "nvidia/nemotron-3-embed-1b"
+    embedding_api_model: str = "nvidia/nemotron-3.5-embed-1b"
     embedding_api_timeout_seconds: float = 90.0
+    embedding_document_input_type: str = "passage"
+    embedding_fallback_enabled: bool = False
+    openrouter_api_key: str = ""
     embedding_dimension: int = 2048
     embedding_batch_size: int = 4
 
