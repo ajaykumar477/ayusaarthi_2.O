@@ -45,7 +45,8 @@ from backend.app.services.ingestion_registry import (
     STATUS_IGNORED,
 )
 from backend.app.rag.vectorstore import (
-    embed_texts,
+    embed_documents,
+    get_embedding_model_name,
     upsert_points,
     points_exist,
     delete_points,
@@ -123,7 +124,7 @@ def _refresh_indexed_file_metadata(file_id: str, drive_file: DriveFile, existing
         status=STATUS_INDEXED,
         expected_chunk_count=int(existing.get("expected_chunk_count") or 0),
         indexed_chunk_count=int(existing.get("indexed_chunk_count") or 0),
-        embedding_model=settings.embedding_api_model,
+        embedding_model=get_embedding_model_name(),
         web_view_link=drive_file.web_view_link,
     )
 
@@ -170,7 +171,7 @@ def ingest_drive_file(
             web_view_link=drive_file.web_view_link,
             status=STATUS_IGNORED,
             last_error="Excluded by GOOGLE_DRIVE_IGNORED_FOLDER_IDS",
-            embedding_model=settings.embedding_api_model,
+            embedding_model=get_embedding_model_name(),
         )
         return {"status": "ignored", "file_id": file_id, "filename": filename}
 
@@ -186,7 +187,7 @@ def ingest_drive_file(
             web_view_link=drive_file.web_view_link,
             status=STATUS_FAILED,
             last_error=f"Unsupported file type: {mime_type}",
-            embedding_model=settings.embedding_api_model,
+            embedding_model=get_embedding_model_name(),
         )
         logger.warning("Skipping unsupported file: %s (%s)", filename, mime_type)
         return {"status": "skipped_unsupported", "file_id": file_id, "filename": filename}
@@ -228,7 +229,7 @@ def ingest_drive_file(
                 folder_path=drive_file.folder_path, modified_time=drive_file.modified_time,
                 source_checksum=drive_file.md5_checksum, web_view_link=drive_file.web_view_link,
                 status=STATUS_FAILED, last_error="File is empty",
-                embedding_model=settings.embedding_api_model,
+                embedding_model=get_embedding_model_name(),
             )
             return {"status": "skipped_empty", "file_id": file_id, "filename": filename}
 
@@ -277,7 +278,7 @@ def ingest_drive_file(
                     folder_path=drive_file.folder_path, modified_time=drive_file.modified_time,
                     source_checksum=drive_file.md5_checksum, content_hash=c_hash,
                     status=STATUS_INDEXED, expected_chunk_count=len(existing_points),
-                    indexed_chunk_count=len(existing_points), embedding_model=settings.embedding_api_model,
+                    indexed_chunk_count=len(existing_points), embedding_model=get_embedding_model_name(),
                     web_view_link=drive_file.web_view_link,
                 )
                 for point in existing_points:
@@ -314,7 +315,7 @@ def ingest_drive_file(
                 source_checksum=drive_file.md5_checksum, content_hash=c_hash,
                 web_view_link=drive_file.web_view_link,
                 status=STATUS_FAILED, last_error="No text content extracted",
-                embedding_model=settings.embedding_api_model,
+                embedding_model=get_embedding_model_name(),
             )
             return {"status": "skipped_no_text", "file_id": file_id, "filename": filename}
 
@@ -330,7 +331,7 @@ def ingest_drive_file(
             folder_path=drive_file.folder_path, modified_time=drive_file.modified_time,
             source_checksum=drive_file.md5_checksum, content_hash=c_hash,
             status=STATUS_PROCESSING, expected_chunk_count=total_chunks,
-            indexed_chunk_count=0, embedding_model=settings.embedding_api_model,
+            indexed_chunk_count=0, embedding_model=get_embedding_model_name(),
             web_view_link=drive_file.web_view_link,
         )
 
@@ -351,7 +352,7 @@ def ingest_drive_file(
                 folder_path=drive_file.folder_path, modified_time=drive_file.modified_time,
                 source_checksum=drive_file.md5_checksum, content_hash=c_hash,
                 status=STATUS_INDEXED, expected_chunk_count=total_chunks,
-                indexed_chunk_count=total_chunks, embedding_model=settings.embedding_api_model,
+                indexed_chunk_count=total_chunks, embedding_model=get_embedding_model_name(),
                 web_view_link=drive_file.web_view_link,
             )
             for i in range(total_chunks):
@@ -368,7 +369,7 @@ def ingest_drive_file(
         # 9. Embed only missing chunks
         missing_texts = [chunks[i].page_content for i in missing_indices]
         logger.info("Embedding %d/%d chunks for %s", len(missing_indices), total_chunks, filename)
-        missing_vectors = embed_texts(missing_texts)
+        missing_vectors = embed_documents(missing_texts)
 
         # 10. Build payloads and upsert
         missing_ids = [chunk_point_ids[i] for i in missing_indices]
@@ -416,7 +417,7 @@ def ingest_drive_file(
                 folder_path=drive_file.folder_path, modified_time=drive_file.modified_time,
                 source_checksum=drive_file.md5_checksum, content_hash=c_hash,
                 status=STATUS_INDEXED, expected_chunk_count=total_chunks,
-                indexed_chunk_count=total_indexed, embedding_model=settings.embedding_api_model,
+                indexed_chunk_count=total_indexed, embedding_model=get_embedding_model_name(),
                 web_view_link=drive_file.web_view_link,
             )
             update_file_status(file_id, STATUS_INDEXED, indexed_chunk_count=total_indexed, last_success=True)
@@ -445,7 +446,7 @@ def ingest_drive_file(
                 folder_path=drive_file.folder_path, modified_time=drive_file.modified_time,
                 source_checksum=drive_file.md5_checksum, content_hash=c_hash,
                 status=STATUS_FAILED, expected_chunk_count=total_chunks,
-                indexed_chunk_count=total_indexed, embedding_model=settings.embedding_api_model,
+                indexed_chunk_count=total_indexed, embedding_model=get_embedding_model_name(),
                 web_view_link=drive_file.web_view_link,
                 last_error=f"Only {total_indexed}/{total_chunks} chunks indexed",
             )
@@ -475,7 +476,7 @@ def ingest_drive_file(
             indexed_chunk_count=int(prior.get("indexed_chunk_count") or 0),
             web_view_link=drive_file.web_view_link if drive_file else str(prior.get("web_view_link") or ""),
             status=STATUS_FAILED, last_error=error_msg,
-            embedding_model=settings.embedding_api_model,
+            embedding_model=get_embedding_model_name(),
         )
         return {"status": "failed", "file_id": file_id, "filename": filename, "error": error_msg}
 

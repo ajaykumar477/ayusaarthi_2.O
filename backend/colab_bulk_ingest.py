@@ -89,7 +89,7 @@ def main() -> int:
     # Imports must happen after environment configuration because settings are
     # cached by the application modules.
     from backend.app.core.config import get_settings
-    from backend.app.rag.vectorstore import ensure_collection
+    from backend.app.rag.vectorstore import ensure_collection, get_embedding_model_name
     from backend.app.services.audit import init_db as init_audit_db
     from backend.app.services.drive_ingestion import sync_google_drive
     from backend.app.services.ingestion_registry import get_ingestion_summary, init_ingestion_db
@@ -101,8 +101,13 @@ def main() -> int:
     settings = get_settings()
     if not settings.database_url:
         raise RuntimeError("DATABASE_URL is required; configure Neon PostgreSQL")
-    if not settings.nvidia_api_key:
-        raise RuntimeError("NVIDIA_API_KEY is required for NVIDIA embeddings")
+    for provider in filter(
+        None, (settings.embedding_provider, settings.embedding_fallback_provider)
+    ):
+        key_name = "OPENROUTER_API_KEY" if provider == "openrouter" else "NVIDIA_API_KEY"
+        key = settings.openrouter_api_key if provider == "openrouter" else settings.nvidia_api_key
+        if not key.strip():
+            raise RuntimeError(f"{key_name} is required for the configured {provider} embedding provider")
     if not settings.google_drive_root_folder_id:
         raise RuntimeError("GOOGLE_DRIVE_ROOT_FOLDER_ID is required")
     if not settings.qdrant_url or not settings.qdrant_collection_name:
@@ -130,7 +135,7 @@ def main() -> int:
         "Starting bulk sync: collection=%s, embedding_model=%s, "
         "embedding_batch_size=%s, root_folder=%s, ignored_folder_ids=%s",
         settings.qdrant_collection_name,
-        settings.embedding_api_model,
+        get_embedding_model_name(),
         settings.embedding_batch_size,
         settings.google_drive_root_folder_id,
         settings.google_drive_ignored_folder_ids or "(none)",

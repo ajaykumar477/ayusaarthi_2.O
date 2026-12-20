@@ -8,7 +8,7 @@ An end-to-end **Forward Deployed Engineer (FDE) project** that turns a notebook-
 ![Qdrant](https://img.shields.io/badge/VectorDB-Qdrant%20Cloud-red)
 ![PostgreSQL](https://img.shields.io/badge/DB-Neon%20PostgreSQL-336791)
 
-**Stack:** LangGraph · FastAPI · Qdrant Cloud · Neon PostgreSQL · NVIDIA Embeddings · Groq · Tavily · HTML / CSS / JavaScript
+**Stack:** LangGraph · FastAPI · Qdrant Cloud · Neon PostgreSQL · NVIDIA Nemotron embeddings via OpenRouter · Groq · Tavily · HTML / CSS / JavaScript
 
 ---
 
@@ -244,14 +244,23 @@ OPENAI_MODEL=openai/gpt-oss-120b
 # External search fallback
 TAVILY_API_KEY=your_tavily_api_key_here
 
-# NVIDIA embeddings
+# Embeddings (the selected model is vector-space compatible with existing Qdrant data)
+EMBEDDING_PROVIDER=openrouter
+EMBEDDING_FALLBACK_PROVIDER=
+OPENROUTER_API_KEY=your_openrouter_api_key_here
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+OPENROUTER_EMBEDDING_MODEL=nvidia/nemotron-3.5-embed-1b
+OPENROUTER_SEND_INPUT_TYPE=true
+OPENROUTER_SITE_URL=
+OPENROUTER_APP_NAME=
+# NVIDIA direct is optional, for example when selected as the fallback provider.
 NVIDIA_API_KEY=your_nvidia_api_key_here
 EMBEDDING_API_BASE_URL=https://integrate.api.nvidia.com/v1
 EMBEDDING_API_MODEL=nvidia/nemotron-3.5-embed-1b
 EMBEDDING_DOCUMENT_INPUT_TYPE=passage
 EMBEDDING_DIMENSION=2048
-EMBEDDING_FALLBACK_ENABLED=false
-OPENROUTER_API_KEY=
+EMBEDDING_API_TIMEOUT_SECONDS=90
+EMBEDDING_BATCH_SIZE=4
 
 # Qdrant Cloud
 QDRANT_URL=https://your-cluster.cloud.qdrant.io:6333
@@ -277,17 +286,26 @@ GOOGLE_SERVICE_ACCOUNT_JSON=your_service_account_json
 |---|---|---|---|
 | `OPENAI_API_KEY` | API key for the OpenAI-compatible chat provider | `gsk_...` | ✅ Yes |
 | `OPENAI_BASE_URL` | Base URL for the chat provider | `https://api.groq.com/openai/v1` | ✅ Yes |
-| `NVIDIA_API_KEY` | API key for NVIDIA remote embeddings | `nvapi-...` | ✅ Yes |
-| `EMBEDDING_API_MODEL` | NVIDIA embedding model identifier | `nvidia/nemotron-3.5-embed-1b` | ✅ Yes |
-| `EMBEDDING_DOCUMENT_INPUT_TYPE` | NVIDIA indexing input type (`passage`; queries always use `query`) | `passage` | Optional |
-| `EMBEDDING_FALLBACK_ENABLED` | Enable OpenRouter fallback using the same Nemotron embedding space | `false` | Optional |
-| `OPENROUTER_API_KEY` | API key used only when the embedding fallback is enabled | — | Optional |
-| `EMBEDDING_DIMENSION` | Vector dimension of the embedding model | `2048` | ✅ Yes |
+| `EMBEDDING_PROVIDER` | Primary embedding provider (`openrouter` or `nvidia`) | `openrouter` | Optional |
+| `EMBEDDING_FALLBACK_PROVIDER` | Optional fallback provider (`openrouter`, `nvidia`, or empty) | empty | Optional |
+| `OPENROUTER_API_KEY` | OpenRouter API key; required when OpenRouter is selected | — | Conditional |
+| `OPENROUTER_BASE_URL` | OpenRouter API base URL | `https://openrouter.ai/api/v1` | Optional |
+| `OPENROUTER_EMBEDDING_MODEL` | Paid OpenRouter Nemotron model slug; do not add `:free` | `nvidia/nemotron-3.5-embed-1b` | Optional |
+| `OPENROUTER_SEND_INPUT_TYPE` | Send NVIDIA's `query` / `passage` input type to OpenRouter | `true` | Optional |
+| `OPENROUTER_SITE_URL` | Optional value sent as `HTTP-Referer` | — | Optional |
+| `OPENROUTER_APP_NAME` | Optional value sent as `X-Title` | — | Optional |
+| `NVIDIA_API_KEY` | NVIDIA API key; required when NVIDIA is selected | `nvapi-...` | Conditional |
+| `EMBEDDING_API_BASE_URL` | NVIDIA direct API base URL | `https://integrate.api.nvidia.com/v1` | Optional |
+| `EMBEDDING_API_MODEL` | NVIDIA direct embedding model identifier | `nvidia/nemotron-3.5-embed-1b` | Optional |
+| `EMBEDDING_API_TIMEOUT_SECONDS` | Timeout budget per provider request, including retries | `90` | Optional |
+| `EMBEDDING_DOCUMENT_INPUT_TYPE` | NVIDIA model input type for indexing (`passage`; queries always use `query`) | `passage` | Optional |
+| `EMBEDDING_DIMENSION` | Required native vector dimension; must remain `2048` | `2048` | ✅ Yes |
+| `EMBEDDING_BATCH_SIZE` | Number of document texts per embedding request | `4` | Optional |
 | `TAVILY_API_KEY` | API key for Tavily web search | `tvly-...` | ✅ Yes |
 | `ENABLE_WEB_EVIDENCE_GRADING` | Adds an extra LLM quality check before web answers | `false` | Optional |
 | `QDRANT_URL` | Qdrant Cloud endpoint | `https://...:6333` | ✅ Yes |
 | `QDRANT_API_KEY` | Qdrant Cloud API key | `...` | ✅ Yes |
-| `QDRANT_COLLECTION_NAME` | Qdrant collection for the current embedding model | `enterprise-it-support-kb-v1` | ✅ Yes |
+| `QDRANT_COLLECTION_NAME` | Existing Qdrant collection | `enterprise-it-support-kb-v1` | ✅ Yes |
 | `DATABASE_URL` | Neon PostgreSQL connection string | `postgresql://...` | ✅ Yes |
 | `GOOGLE_DRIVE_ROOT_FOLDER_ID` | Drive folder to index recursively | `1Abc...` | ✅ For Drive sync |
 | `GOOGLE_DRIVE_IGNORED_FOLDER_IDS` | Comma-separated IDs or Drive folder URLs to exclude recursively | `1Abc...,1Xyz...` | Optional |
@@ -302,7 +320,7 @@ GOOGLE_SERVICE_ACCOUNT_JSON=your_service_account_json
 
 ### Step 4 — Validate service connections
 
-Before the first indexing run, validate the Neon, Qdrant, and NVIDIA connections:
+Before the first indexing run, validate the Neon, Qdrant, and configured embedding provider:
 
 ```bash
 python -m backend.check_connections
@@ -335,7 +353,7 @@ python -m backend.run
 flowchart LR
     A[Company documents] --> B[Load documents]
     B --> C[Chunk text]
-    C --> D[NVIDIA embeddings]
+    C --> D[Remote Nemotron embeddings]
     D --> E[(Qdrant Cloud)]
 ```
 
@@ -459,11 +477,17 @@ It **does not** update, delete, or recreate a collection. Review the report for 
 
 ### Troubleshooting embedding requests
 
-- NVIDIA's `nvidia/nemotron-3-embed-1b` model was retired on 2026-11-23. Set `EMBEDDING_API_MODEL=nvidia/nemotron-3.5-embed-1b`; the successor uses the same embedding space and 2048 dimensions, so do not re-embed or modify existing Qdrant vectors solely for this model change.
-- A `400` response containing `DEGRADED` means NVIDIA's hosted function has no healthy instances. The app retries transient errors and returns HTTP 503 with a temporary-unavailability message if retrieval still cannot embed the query. This provider-side outage is not fixed by changing the request. The optional OpenRouter fallback is off by default; enable it only if desired by setting `EMBEDDING_FALLBACK_ENABLED=true` and `OPENROUTER_API_KEY`.
+- **HTTP 410 from NVIDIA:** `nvidia/nemotron-3-embed-1b` was retired on 2026-11-23. Its successor `nvidia/nemotron-3.5-embed-1b` has the same 2048-dimensional embedding space. The OpenRouter provider uses that same model; this provider/model switch does not require re-ingestion or any Qdrant collection/data changes.
+- **HTTP 400 containing `DEGRADED`:** NVIDIA's hosted function has no healthy instances. Requests retry with backoff; if configured, the other provider is attempted once after retries. If both providers fail, chat returns HTTP 503 temporarily. This response indicates a provider-side outage.
+- **HTTP 400 mentioning `input_type`:** NVIDIA's [Nemotron NIM API reference](https://build.nvidia.com/nvidia/nemotron-3_5-embed-1b/apireference) requires `query` for retrieval and `passage` for indexing. OpenRouter's [generic embeddings docs](https://openrouter.ai/docs/api-reference/embeddings) give other examples such as `search_query` / `search_document`, while its [Nemotron-specific request schema](https://openrouter.ai/nvidia/nemotron-3.5-embed-1b/llms.txt) does not list `input_type`. This app sends the model-specific NVIDIA values by default; if OpenRouter rejects the field, set `OPENROUTER_SEND_INPUT_TYPE=false`. NVIDIA direct continues to send its required input type.
+- **Do not use the `:free` slug:** `nvidia/nemotron-3.5-embed-1b:free` is NVIDIA-hosted and can share the same degraded endpoint. Use the paid slug `nvidia/nemotron-3.5-embed-1b`; startup validation rejects a model ending in `:free`.
+- **OpenRouter HTTP 401 / 402:** Check that `OPENROUTER_API_KEY` is correct and present in the service environment (401), and that the OpenRouter account has available credit/billing enabled (402).
+- **Fallback configuration:** Set `EMBEDDING_PROVIDER=openrouter` for the primary and optionally `EMBEDDING_FALLBACK_PROVIDER=nvidia` with `NVIDIA_API_KEY`. `EMBEDDING_FALLBACK_ENABLED` has been removed; the fallback provider is selected explicitly. Never choose an unrelated embedding model for this collection.
 
-To compare the new model against three existing Qdrant passage vectors without modifying the collection, provide `NVIDIA_API_KEY`, `QDRANT_URL`, and `QDRANT_API_KEY` in the process environment, then run:
+To compare the selected provider against three existing Qdrant passage vectors without modifying the collection, provide the selected provider's API key plus `QDRANT_URL` and `QDRANT_API_KEY`, then run:
 
 ```bash
-python scripts/check_embedding_compat.py
+python scripts/check_embedding_compat.py --provider openrouter
 ```
+
+Omit `--provider` to use `EMBEDDING_PROVIDER`; use `--provider nvidia` to verify NVIDIA direct. The check reads stored text as determined by the ingestion payload builder, embeds it as a passage, and reports cosine similarity. It prints PASS only when all sampled similarities are at least 0.95.

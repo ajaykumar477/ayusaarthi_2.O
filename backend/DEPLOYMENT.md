@@ -20,22 +20,22 @@ This backend stores **ingestion metadata and chat audit history in Neon PostgreS
 5. Keep `sslmode=require` in `DATABASE_URL`. The pool validates connections when they are checked out and recycles them before they become stale, which avoids errors such as `SSL connection has been closed unexpectedly` after the Render service has been idle. The defaults are `POSTGRES_POOL_MAX_LIFETIME_SECONDS=1800` and `POSTGRES_POOL_MAX_IDLE_SECONDS=300`.
 6. For local migration/preflight work, merge the variables from `backend/.env.example` into the repository-root `.env` (the settings module reads that root file), or export them in your shell. Do not replace an existing `.env` blindly, and never commit it. In particular, change any old `QDRANT_COLLECTION_NAME=it-support-kb` entry to `QDRANT_COLLECTION_NAME=enterprise-it-support-kb-v1` for this new index; an existing `.env` value overrides the code default.
 
-## 2. Configure NVIDIA embeddings
+## 2. Configure embeddings
 
-The default provider configuration uses NVIDIA's OpenAI-compatible embeddings API:
+The default provider is OpenRouter, using the paid `nvidia/nemotron-3.5-embed-1b` slug:
 
-- `EMBEDDING_PROVIDER=nvidia`
-- `NVIDIA_API_KEY=<NVIDIA API key>`
-- `EMBEDDING_API_BASE_URL=https://integrate.api.nvidia.com/v1`
-- `EMBEDDING_API_MODEL=nvidia/nemotron-3.5-embed-1b`
-- `EMBEDDING_DOCUMENT_INPUT_TYPE=passage` (indexing; retrieval uses `query`)
+- `EMBEDDING_PROVIDER=openrouter`
+- `OPENROUTER_API_KEY=<OpenRouter API key>`
+- `OPENROUTER_BASE_URL=https://openrouter.ai/api/v1`
+- `OPENROUTER_EMBEDDING_MODEL=nvidia/nemotron-3.5-embed-1b` (do not use `:free`)
+- `OPENROUTER_SEND_INPUT_TYPE=true`
 - `EMBEDDING_DIMENSION=2048`
 
-The embedding API key is separate from `OPENAI_API_KEY`, which is used for answer generation.
+Set `EMBEDDING_FALLBACK_PROVIDER=nvidia` and `NVIDIA_API_KEY` only when NVIDIA direct should be used as a fallback. NVIDIA direct retains `EMBEDDING_API_BASE_URL`, `EMBEDDING_API_MODEL`, and `EMBEDDING_DOCUMENT_INPUT_TYPE=passage`; queries use `query`. The embedding API key is separate from `OPENAI_API_KEY`, which is used for answer generation.
 
-Set `EMBEDDING_DOCUMENT_INPUT_TYPE=passage` for ingestion; retrieval requests always use `query`. Requests include `truncate=END` and `encoding_format=float`, and do not request a custom dimension. The API validates that each returned embedding has the configured dimension and L2-normalizes vectors before writing them to Qdrant.
+The retired `nvidia/nemotron-3-embed-1b` model returns HTTP 410. NVIDIA HTTP 400 responses containing `DEGRADED` indicate that its hosted function has no healthy instances. Transient errors are retried; if configured, the fallback is then tried, and chat returns HTTP 503 if both providers fail. If OpenRouter returns a 400 mentioning `input_type`, set `OPENROUTER_SEND_INPUT_TYPE=false`. OpenRouter HTTP 401 indicates a bad/missing key; HTTP 402 indicates insufficient account credit or billing setup. Never use a `:free` model for this configuration.
 
-The retired `nvidia/nemotron-3-embed-1b` model returns HTTP 410; select `nvidia/nemotron-3.5-embed-1b` instead. NVIDIA HTTP 400 responses containing `DEGRADED` indicate that its hosted function has no healthy instances. The app retries these transient failures and responds with HTTP 503 if retrieval still cannot embed a query. Do not re-ingest or alter existing Qdrant vectors for this compatible successor. An optional OpenRouter fallback can be enabled with `EMBEDDING_FALLBACK_ENABLED=true` and `OPENROUTER_API_KEY`; it is disabled by default.
+The paid OpenRouter slug is the same Nemotron model/vector space and produces its native 2048-dimensional vectors. Changing providers does not change the Qdrant collection settings or stored data and does not require re-ingestion.
 
 ## 3. Configure Qdrant Cloud
 
@@ -62,7 +62,7 @@ Use the repository root as the Render service root directory so the Python packa
 - **Native Python runtime:** Build command `pip install -r backend/requirements.txt`; start command `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`.
 - **Docker runtime:** The repository screenshot showed a root-level `Dockerfile`, but that file was not included in the uploaded backend ZIP, so it could not be checked. If Render uses Docker, update the root `Dockerfile` to install `backend/requirements.txt` and launch `backend.app.main:app`. An example is included as `backend/Dockerfile.render.example`; copy it to the repository root as `Dockerfile` if suitable for your project. Compare your root `.dockerignore` with `backend/.dockerignore.render.example` and ensure it excludes `.env`, Google credential/token files, SQLite databases, virtual environments and Python caches. Do not overwrite project-specific ignore rules without reviewing them.
 
-Configure all required environment variables listed in `.env.example` in the Render Dashboard. At minimum, for API startup and ingestion you need `DATABASE_URL`, `QDRANT_URL`, `QDRANT_API_KEY`, `ADMIN_API_KEY`, `NVIDIA_API_KEY`, `GOOGLE_DRIVE_ROOT_FOLDER_ID`, and `GOOGLE_SERVICE_ACCOUNT_JSON`. Chat answer generation also requires `OPENAI_API_KEY`; web fallback requires `TAVILY_API_KEY`.
+Configure all required environment variables listed in `.env.example` in the Render Dashboard. At minimum, for API startup and ingestion you need `DATABASE_URL`, `QDRANT_URL`, `QDRANT_API_KEY`, `ADMIN_API_KEY`, `OPENROUTER_API_KEY`, `GOOGLE_DRIVE_ROOT_FOLDER_ID`, and `GOOGLE_SERVICE_ACCOUNT_JSON`. Chat answer generation also requires `OPENAI_API_KEY`; web fallback requires `TAVILY_API_KEY`.
 
 Before the bulk index, run this preflight from the repository root on a machine with those environment variables configured:
 
@@ -103,8 +103,8 @@ Despite the historical script name, it now writes metadata into Neon PostgreSQL 
 For Render Free, use GitHub Actions as the scheduled runner. This runs the sync process on a GitHub-hosted runner instead of starting a long background task inside the Render web service, which can spin down when idle.
 
 1. Copy `backend/deployment/drive-sync.yml.example` to `.github/workflows/drive-sync.yml` at the repository root.
-2. Add these GitHub repository **Actions secrets**: `DATABASE_URL`, `QDRANT_URL`, `QDRANT_API_KEY`, `EMBEDDING_API_KEY`, and `GOOGLE_SERVICE_ACCOUNT_JSON`.
-3. Add the repository **Actions variables** `GOOGLE_DRIVE_ROOT_FOLDER_ID` and optionally `GOOGLE_DRIVE_IGNORED_FOLDER_IDS`.
+2. Add these GitHub repository **Actions secrets**: `DATABASE_URL`, `QDRANT_URL`, `QDRANT_API_KEY`, `OPENROUTER_API_KEY`, and `GOOGLE_SERVICE_ACCOUNT_JSON`. Add `NVIDIA_API_KEY` only if you configure NVIDIA as a fallback.
+3. Add the repository **Actions variables** `GOOGLE_DRIVE_ROOT_FOLDER_ID` and optionally `GOOGLE_DRIVE_IGNORED_FOLDER_IDS`, `OPENROUTER_SITE_URL`, `OPENROUTER_APP_NAME`, and `EMBEDDING_FALLBACK_PROVIDER`.
 4. Share the monitored Drive root folder with the service account `client_email` in the JSON, granting at least Viewer access.
 5. Run the workflow manually once to test it. By default, it is scheduled every 6 hours (UTC). GitHub-hosted runners have their own execution limits; the workflow is configured with a 180-minute timeout.
 6. After the run, review the GitHub Actions logs and use `GET /api/admin/ingestion/status` (with the admin key) to inspect the database registry. The backend service must be awake for the status API call, but ingestion itself is performed by the workflow runner.

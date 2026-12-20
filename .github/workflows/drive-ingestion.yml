@@ -23,7 +23,14 @@ jobs:
     timeout-minutes: 90
 
     env:
-      # NVIDIA embeddings
+      # OpenRouter is the primary embedding provider; set a fallback provider
+      # and NVIDIA_API_KEY only if enabling NVIDIA as a fallback.
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OPENROUTER_BASE_URL: https://openrouter.ai/api/v1
+      OPENROUTER_EMBEDDING_MODEL: nvidia/nemotron-3.5-embed-1b
+      OPENROUTER_SEND_INPUT_TYPE: "true"
+      OPENROUTER_SITE_URL: ${{ vars.OPENROUTER_SITE_URL }}
+      OPENROUTER_APP_NAME: ${{ vars.OPENROUTER_APP_NAME }}
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
 
       # Qdrant Cloud
@@ -34,11 +41,14 @@ jobs:
       # Neon PostgreSQL
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
-      # NVIDIA-compatible embedding API
-      EMBEDDING_PROVIDER: nvidia
+      # The model's native vectors remain compatible with the existing collection;
+      # switching the request provider does not require re-ingestion.
+      EMBEDDING_PROVIDER: openrouter
+      EMBEDDING_FALLBACK_PROVIDER: ${{ vars.EMBEDDING_FALLBACK_PROVIDER }}
       EMBEDDING_API_BASE_URL: https://integrate.api.nvidia.com/v1
       EMBEDDING_API_MODEL: nvidia/nemotron-3.5-embed-1b
       EMBEDDING_DOCUMENT_INPUT_TYPE: passage
+      EMBEDDING_API_TIMEOUT_SECONDS: "90"
       EMBEDDING_DIMENSION: "2048"
       EMBEDDING_BATCH_SIZE: "4"
 
